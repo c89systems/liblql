@@ -53,6 +53,10 @@ repository.
   without configuring a compiler or provisioning dependencies. Version-contract
   fixtures redirect checkout-local cache overrides into their own generated
   directories and preserve declared global-cache selections.
+  Extracted sources use their own version and manifest, never an enclosing
+  checkout's tags or tracked files. Native and cross preparation share cache
+  ownership checks, and release preflight rejects candidate version overrides,
+  symbolic tags, ambiguous versions and tags that do not identify HEAD.
 
 ## Migration map
 

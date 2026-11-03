@@ -6,6 +6,7 @@ cd "$root"
 
 reserved_tag=v99.99.99
 invalid_reserved_tag=v99.99.99-rc1
+symbolic_reserved_tag=v97.96.95
 cmake_build=build/lifecycle-version-contract-cmake
 script_build=build/lifecycle-version-contract-script
 make_build=build/lifecycle-version-contract-make
@@ -48,6 +49,7 @@ cleanup() {
   if [ "$created_invalid_reserved_tag" = 1 ]; then
     git tag -d "$invalid_reserved_tag" >/dev/null 2>&1 || true
   fi
+  git update-ref --no-deref -d "refs/tags/$symbolic_reserved_tag" >/dev/null 2>&1 || true
   if [ "$created_version_file" = 1 ]; then
     remove_path VERSION
   fi
@@ -214,6 +216,38 @@ expect_deleted_manifest_excluded() {
   added_deleted_path=0
 }
 
+expect_nested_source_identity() {
+  source_root=$root/build/lifecycle-version-contract-source-extract/liblql-98.97.96
+  # This archive was made before the enclosing checkout received its tag.
+  nested_version=$(cd "$source_root" && LQL_VERSION_OVERRIDE=1.2.3 \
+    cmake -P cmake/PrintLqlVersion.cmake)
+  [ "$nested_version" = 98.97.96 ] || fail "nested source inherited enclosing version: $nested_version"
+  # Give the extracted manifest an input that the enclosing Git index lacks.
+  printf 'archive-owned fixture\n' >"$source_root/ARCHIVE_ONLY.txt"
+  { cat "$source_root/RELEASE_MANIFEST"; printf 'ARCHIVE_ONLY.txt\n'; } |
+    sort -u >"$source_root/RELEASE_MANIFEST.new"
+  mv "$source_root/RELEASE_MANIFEST.new" "$source_root/RELEASE_MANIFEST"
+  nested_dist=$source_root/build/repacked
+  (cd "$source_root" && LQL_DIST_DIR="$nested_dist" sh scripts/package_source.sh) \
+    >build/lifecycle-version-contract-repack.log 2>&1 || {
+      cat build/lifecycle-version-contract-repack.log >&2
+      fail 'cannot repackage an extracted source archive'
+    }
+  tar -xOf "$nested_dist/liblql-98.97.96.tar.gz" liblql-98.97.96/RELEASE_MANIFEST \
+    >build/lifecycle-version-contract-repacked-manifest
+  cmp "$source_root/RELEASE_MANIFEST" build/lifecycle-version-contract-repacked-manifest ||
+    fail 'repacked source used the enclosing checkout manifest'
+  nested_payload=$(tar -xOf "$nested_dist/liblql-98.97.96.tar.gz" liblql-98.97.96/ARCHIVE_ONLY.txt)
+  [ "$nested_payload" = 'archive-owned fixture' ] || fail 'repacked source lost its own manifest input'
+  mv "$source_root/RELEASE_MANIFEST" "$source_root/RELEASE_MANIFEST.saved"
+  if (cd "$source_root" && cmake -P cmake/PrintLqlVersion.cmake) \
+    >build/lifecycle-version-contract-incomplete.log 2>&1; then
+    fail 'accepted extracted VERSION without RELEASE_MANIFEST'
+  fi
+  grep -F 'requires its RELEASE_MANIFEST' build/lifecycle-version-contract-incomplete.log >/dev/null
+  mv "$source_root/RELEASE_MANIFEST.saved" "$source_root/RELEASE_MANIFEST"
+}
+
 git tag -d "$reserved_tag" >/dev/null 2>&1 || true
 exact_version=$(exact_lightweight_version)
 if [ -n "$exact_version" ]; then
@@ -258,9 +292,25 @@ if [ "$(git cat-file -t "refs/tags/$reserved_tag")" != commit ]; then
 fi
 expect_version 99.99.99
 expect_version 99.99.99 98.97.96
+expect_nested_source_identity
+git symbolic-ref "refs/tags/$symbolic_reserved_tag" "refs/tags/$reserved_tag"
+expect_version 99.99.99
+LQL_DIST_DIR="$artifact_dist" sh scripts/package_source.sh \
+  >build/lifecycle-version-contract-symbolic-package.log 2>&1 || {
+    cat build/lifecycle-version-contract-symbolic-package.log >&2
+    fail 'symbolic alias changed source package version selection'
+  }
+[ -f "$artifact_dist/liblql-99.99.99.tar.gz" ] || fail 'symbolic alias changed source package version'
+git symbolic-ref --delete "refs/tags/$symbolic_reserved_tag"
+git -c tag.gpgSign=false tag "$symbolic_reserved_tag"
+if cmake -P cmake/PrintLqlVersion.cmake >build/lifecycle-version-contract-ambiguous.log 2>&1; then
+  fail 'accepted multiple lightweight release tags'
+fi
+grep -F 'Multiple lightweight release tags' build/lifecycle-version-contract-ambiguous.log >/dev/null
+git tag -d "$symbolic_reserved_tag" >/dev/null
 expect_exact_tag_dirty_source_rejected
 git tag -d "$reserved_tag" >/dev/null
 created_reserved_tag=0
 
 expect_version 0.0.0
-printf 'lifecycle version contract: untagged, override, annotated-tag rejection, exact-tag, dirty-tag, and VERSION-ignore checks passed\n'
+printf 'lifecycle version contract: untagged, override, annotated/symbolic-tag rejection, exact/ambiguous tags, dirty-tag, source ownership/repackaging and VERSION-ignore checks passed\n'

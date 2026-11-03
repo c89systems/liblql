@@ -1,4 +1,4 @@
-module github.com/sa6mwa/liblql/parity
+module github.com/c89systems/liblql/parity
 
 go 1.26.4
 

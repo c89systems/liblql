@@ -109,7 +109,7 @@ deps-release:
 	@sh scripts/deps.sh
 
 deps-cross:
-	@bash scripts/cpkt-toolchains.sh ensure all
+	@sh scripts/deps.sh cross
 
 toolchain-check: lifecycle-test-configure
 	@mkdir -p "$(TMPDIR)"

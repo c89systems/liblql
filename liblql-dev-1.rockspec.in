@@ -9,7 +9,7 @@ source = {
 description = {
   summary = "Lua facade for liblql",
   detailed = "Lua 5.5 bindings for liblql direct streaming selectors.",
-  homepage = "https://github.com/cjdelisle/liblql",
+  homepage = "https://github.com/c89systems/liblql",
   license = "MIT"
 }
 

@@ -45,32 +45,24 @@ archive=$dist_dir/$root_name.tar.gz
 checksums=$dist_dir/$project-$version-CHECKSUMS
 manifest_tmp=$build_dir/source-files.txt
 
-exact_lightweight_version() {
-  tags=$(git tag --points-at HEAD --list 'v[0-9]*.[0-9]*.[0-9]*' | sort)
-  found=
-  for tag in $tags; do
-    if ! printf '%s\n' "$tag" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' >/dev/null; then
-      continue
-    fi
-    type=$(git cat-file -t "refs/tags/$tag" 2>/dev/null || true)
-    if [ "$type" != commit ]; then
-      continue
-    fi
-    candidate=${tag#v}
-    if [ -n "$found" ] && [ "$found" != "$candidate" ]; then
-      printf 'package source: multiple lightweight release tags point at HEAD: %s and %s\n' \
-        "$found" "$candidate" >&2
-      exit 1
-    fi
-    found=$candidate
-  done
-  printf '%s\n' "$found"
-}
-
-exact_version=$(exact_lightweight_version)
-if [ -n "$exact_version" ] && ! git diff-index --quiet HEAD --; then
-  printf 'package source: exact tagged release v%s requires a clean tracked worktree\n' \
-    "$exact_version" >&2
+git_root=$(git rev-parse --show-toplevel 2>/dev/null) || git_root=
+if [ -n "$git_root" ]; then
+  git_root=$(CDPATH= cd -- "$git_root" && pwd -P)
+fi
+if [ "$git_root" = "$(pwd -P)" ]; then
+  # Version selection and ambiguity checks already ran through LqlVersion.cmake.
+  # Apply the clean-tree rule only when that version is an exact release tag.
+  tag=refs/tags/v$version
+  if ! git symbolic-ref --quiet "$tag" >/dev/null 2>&1 &&
+     [ "$(git cat-file -t "$tag" 2>/dev/null)" = commit ] &&
+     [ "$(git rev-parse "$tag")" = "$(git rev-parse HEAD)" ] &&
+     ! git diff-index --quiet HEAD --; then
+    printf 'package source: exact tagged release v%s requires a clean tracked worktree\n' \
+      "$version" >&2
+    exit 1
+  fi
+elif [ ! -f VERSION ] || [ ! -f RELEASE_MANIFEST ]; then
+  printf '%s\n' 'package source: extracted sources require VERSION and RELEASE_MANIFEST' >&2
   exit 1
 fi
 
@@ -84,7 +76,11 @@ if [ "$checksum_mode" != "append" ]; then
     "$dist_dir"/$project-*-CHECKSUMS
 fi
 
-git ls-files --cached --modified |
+if [ "$git_root" = "$(pwd -P)" ]; then
+  git ls-files --cached --modified
+else
+  cat RELEASE_MANIFEST
+fi |
   sed '/^dist\//d;/^build\//d;/^VERSION$/d;/^RELEASE_MANIFEST$/d' |
   sort -u |
   while IFS= read -r path; do

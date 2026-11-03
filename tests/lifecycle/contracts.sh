@@ -39,22 +39,33 @@ printf '#!/bin/sh\nexit 91\n' >"$work/bin/valgrind"; chmod +x "$work/bin/valgrin
 if PATH="$work/bin:$PATH" LQL_DIRECT_BENCH_PATH="$work/missing" sh scripts/check_direct_live_heap.sh >"$work/heap.log" 2>&1; then fail 'heap gate skipped missing binary'; fi
 grep -F 'benchmark binary is unavailable' "$work/heap.log" >/dev/null
 # Release preconditions run without creating tags, signing keys or Git fixtures.
-cp scripts/check_release_commit.sh "$work/checkout/scripts/"
+cp scripts/{check_release_commit,print_release_version}.sh "$work/checkout/scripts/"
+cp cmake/{LqlVersion,PrintLqlVersion}.cmake "$work/checkout/cmake/"
 cat >"$work/bin/git" <<'GIT'
 #!/bin/sh
 case "$1" in
- symbolic-ref) case "$*" in *refs/remotes/origin/HEAD*) echo origin/trunk;; *) echo "${FIXTURE_BRANCH:-trunk}";; esac ;;
+ symbolic-ref) case "$*" in
+   *refs/remotes/origin/HEAD*) echo origin/trunk ;;
+   *refs/tags/*) [ "${FIXTURE_SYMBOLIC:-0}" = 1 ] || exit 1; echo refs/tags/other ;;
+   *) echo "${FIXTURE_BRANCH:-trunk}" ;;
+ esac ;;
  diff-index) [ "${FIXTURE_DIRTY:-0}" = 0 ] ;;
- describe) echo v0.0.1 ;;
+ rev-parse) case "$2" in
+   --show-toplevel) pwd -P ;;
+   HEAD) echo head ;;
+   *) echo "${FIXTURE_TAG_COMMIT:-head}" ;;
+ esac ;;
+ tag) echo v0.0.1; if [ "${FIXTURE_AMBIGUOUS:-0}" = 1 ]; then echo v0.0.2; fi ;;
  cat-file) echo "${FIXTURE_TAG_TYPE:-commit}" ;;
  verify-commit) [ "${FIXTURE_SIGNATURE:-valid}" = valid ] ;;
  *) exit 92 ;;
 esac
 GIT
 chmod +x "$work/bin/git"
-PATH="$work/bin:$PATH" sh "$work/checkout/scripts/check_release_commit.sh" >"$work/release.log" 2>&1
-for setting in FIXTURE_BRANCH=feature FIXTURE_DIRTY=1 FIXTURE_TAG_TYPE=tag FIXTURE_SIGNATURE=invalid; do
- if env PATH="$work/bin:$PATH" "$setting" sh "$work/checkout/scripts/check_release_commit.sh" >"$work/release.log" 2>&1; then fail "accepted invalid release: $setting"; fi
+env -u LQL_VERSION_OVERRIDE PATH="$work/bin:$PATH" sh "$work/checkout/scripts/check_release_commit.sh" >"$work/release.log" 2>&1
+for setting in FIXTURE_BRANCH=feature FIXTURE_DIRTY=1 FIXTURE_TAG_TYPE=tag FIXTURE_SIGNATURE=invalid \
+  LQL_VERSION_OVERRIDE=0.0.1 FIXTURE_AMBIGUOUS=1 FIXTURE_SYMBOLIC=1 FIXTURE_TAG_COMMIT=other; do
+ if env -u LQL_VERSION_OVERRIDE PATH="$work/bin:$PATH" "$setting" sh "$work/checkout/scripts/check_release_commit.sh" >"$work/release.log" 2>&1; then fail "accepted invalid release: $setting"; fi
 done
 # Exercise actual archive entrypoints under differing umasks and timestamps.
 for round in one two; do

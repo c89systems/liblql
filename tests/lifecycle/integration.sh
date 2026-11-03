@@ -81,4 +81,26 @@ sh "$work/checkout/scripts/clean.sh" dist
 sh "$work/checkout/scripts/clean.sh"
 [[ ! -e "$work/checkout/build" && ! -e "$work/checkout/.cache" &&
    -f "$work/checkout/source.c" && -f "$work/global-cache/keep" ]] || fail 'full clean violated ownership'
+
+# Cross preparation uses the same cache boundary as native preparation. Reject
+# another checkout's cache before the resolver can provision into it.
+mkdir -p "$work/checkout/cmake"
+cp "$root/scripts/deps.sh" "$root/scripts/require-host-bash.sh" "$work/checkout/scripts/"
+cp "$root/cmake/LqlCachePaths.cmake" "$work/checkout/cmake/"
+cat >"$work/checkout/scripts/cpkt-toolchains.sh" <<'RESOLVER'
+#!/bin/sh
+printf '%s\n' "$*" >>"$TEST_RESOLVER_LOG"
+RESOLVER
+chmod +x "$work/checkout/scripts/cpkt-toolchains.sh"
+: >"$work/preparation.log"
+env -u LIBLQL_TOOLCHAIN_OVERRIDE CPKT_TOOLCHAIN_CACHE="$work/checkout/.cache/tools" \
+  TEST_RESOLVER_LOG="$work/preparation.log" sh "$work/checkout/scripts/deps.sh" cross
+[[ $(cat "$work/preparation.log") == 'ensure all' ]] || fail 'cross preparation selected wrong tools'
+if env -u LIBLQL_TOOLCHAIN_OVERRIDE CPKT_TOOLCHAIN_CACHE="$work/global-cache" \
+  TEST_RESOLVER_LOG="$work/preparation.log" sh "$work/checkout/scripts/deps.sh" cross \
+  >"$work/preparation-rejected.log" 2>&1; then
+  fail 'cross preparation accepted a borrowed cache'
+fi
+[[ $(wc -l <"$work/preparation.log") == 1 && -f "$work/global-cache/keep" ]] ||
+  fail 'cross preparation touched the borrowed cache'
 printf 'lifecycle integration passed\n'

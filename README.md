@@ -193,6 +193,11 @@ run from their extracted bytes. Released Lua archives contain facade source and
 LuaRocks metadata; repository development helpers stay in the full source archive.
 `make release` requires the default branch, a clean tracked worktree, an exact
 lightweight version tag and a verified commit signature before it cleans outputs.
+Candidate `LQL_VERSION_OVERRIDE` settings must be unset for release. Version
+discovery uses tags only when this source tree owns the Git checkout; symbolic
+tags are ignored and multiple lightweight release tags fail. Extracted sources
+use their own `VERSION` and `RELEASE_MANIFEST`, including when rebuilt or
+repackaged beneath another checkout.
 
 Local tests, examples, benchmarks, fuzzers, development `clql`, and the Lua
 facade runner embed the selected Bootlin ELF interpreter and private transitive

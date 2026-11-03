@@ -13,6 +13,7 @@ if [ -n "${CPKT_TOOLCHAIN_CACHE:-}" ]; then
     -P "$root/cmake/LqlCachePaths.cmake"
 fi
 case ${1:-all} in
+  cross) "$root/scripts/cpkt-toolchains.sh" ensure all ;;
   all)
     "$root/scripts/cpkt-toolchains.sh" ensure all
     "$root/scripts/cpkt-aflpp.sh" ensure
