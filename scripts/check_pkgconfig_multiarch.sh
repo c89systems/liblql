@@ -25,6 +25,7 @@ if [ ! -x "$cc" ]; then
   printf 'pkg-config multiarch: missing C compiler: %s\n' "${cc_name:-$cc}" >&2
   exit 1
 fi
+cc=$(realpath -ms -- "$cc")
 if [ "$toolchain_override" != "1" ] && \
    { [ -z "$runtime_loader" ] || [ -z "$runtime_dirs" ] || [ ! -x "$readelf_tool" ]; }; then
   printf '%s\n' 'pkg-config multiarch: incomplete Bootlin runtime metadata' >&2
@@ -34,8 +35,18 @@ fi
 sh "$root/scripts/check_owned_path.sh" --no-symlinks "$build_root"
 build_root=$(realpath -m -- "$build_root")
 
-normalize_path() {
-  realpath -m -- "$1"
+installed_directory() {
+  case "$1" in
+    /*) printf '%s\n' "$destdir$1" ;;
+    *) printf '%s\n' "$destdir$install_prefix/$1" ;;
+  esac
+}
+
+configured_compiler() {
+  cache_cc=$(sed -n 's/^CMAKE_C_COMPILER:[^=]*=//p' "$build_dir/CMakeCache.txt")
+  if [ -n "$cache_cc" ]; then
+    realpath -ms -- "$cache_cc"
+  fi
 }
 
 check_case() {
@@ -46,12 +57,14 @@ check_case() {
   destdir=${5:-}
   build_dir=$build_root/$name/build
   consumer_dir=$build_root/$name/consumer
-  sh "$root/scripts/check_owned_path.sh" --no-symlinks "$build_dir" "$consumer_dir"
+  install_libdir=$(installed_directory "$libdir")
+  install_includedir=$(installed_directory "$includedir")
+  sh "$root/scripts/check_owned_path.sh" --no-symlinks "$build_dir" "$consumer_dir" \
+    "$destdir$install_prefix" "$install_libdir" "$install_includedir"
   mkdir -p "$consumer_dir"
 
   if [ -f "$build_dir/CMakeCache.txt" ]; then
-    cached_cc=$(sed -n 's/^CMAKE_C_COMPILER:[^=]*=//p' "$build_dir/CMakeCache.txt")
-    if [ "$cached_cc" != "$cc" ]; then
+    if [ "$(configured_compiler)" != "$cc" ]; then
       sh "$root/scripts/remove_path.sh" "$build_dir"
     fi
   fi
@@ -62,11 +75,13 @@ check_case() {
     -DCMAKE_INSTALL_PREFIX="$install_prefix" \
     -DCMAKE_INSTALL_LIBDIR="$libdir" \
     -DCMAKE_INSTALL_INCLUDEDIR="$includedir" \
+    -DCMAKE_INSTALL_DATADIR:PATH=share \
+    -DLQL_INSTALL=ON \
+    -DLQL_BUILD_LUA=OFF \
     -DBUILD_TESTING=OFF \
     -DLQL_BUILD_BINARY=OFF \
     -DLQL_BUILD_DIRECT_PROBE=OFF >/dev/null
-  configured_cc=$(sed -n 's/^CMAKE_C_COMPILER:[^=]*=//p' "$build_dir/CMakeCache.txt")
-  if [ "$configured_cc" != "$cc" ]; then
+  if [ "$(configured_compiler)" != "$cc" ]; then
     printf 'pkg-config multiarch: %s did not configure with %s\n' "$name" "$cc" >&2
     exit 1
   fi
@@ -79,14 +94,10 @@ check_case() {
     case "$libdir" in
       /*) sh "$root/scripts/remove_path.sh" "$libdir" ;;
     esac
-    cmake --install "$build_dir" >/dev/null
+    DESTDIR= cmake --install "$build_dir" >/dev/null
   fi
 
-  if [ "${libdir#/}" != "$libdir" ]; then
-    pc_dir=$(normalize_path "$destdir$libdir/pkgconfig")
-  else
-    pc_dir=$(normalize_path "$destdir$install_prefix/$libdir/pkgconfig")
-  fi
+  pc_dir=$(realpath -m -- "$install_libdir/pkgconfig")
   pc_path=$pc_dir/liblql.pc
   if [ ! -f "$pc_path" ]; then
     printf 'pkg-config multiarch: missing generated pc file: %s\n' "$pc_path" >&2
