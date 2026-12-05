@@ -92,3 +92,22 @@ lql_reset_binary_inventory() {
     sh scripts/remove_path.sh "$binary_manifest"
   fi
 }
+
+lql_write_package() (
+  archive=$1
+  checksums=$2
+  archive_name=${archive##*/}
+  pending=$(mktemp -d "$dist_dir/.package.XXXXXXXX")
+  trap 'sh scripts/remove_path.sh "$pending"' EXIT
+
+  sh scripts/create_tar_gz.sh "$package_stage" "$pending/$archive_name" "$3" || exit $?
+  if [ "$4" = append ] && [ -f "$checksums" ]; then
+    awk -v file="$archive_name" '$2 != file' "$checksums" >"$pending/checksums"
+  fi
+  (cd "$pending" && sha256sum "$archive_name") >>"$pending/checksums"
+
+  # Record ownership before the archive becomes visible. A retry can reset
+  # the inventory even if publishing the archive fails.
+  mv -f -- "$pending/checksums" "$checksums"
+  mv -f -- "$pending/$archive_name" "$archive"
+)

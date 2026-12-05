@@ -37,11 +37,6 @@ if [ ! -f "$checksums" ] ||
 fi
 cmake --install "$build_dir" --prefix "$stage" --component clql
 
-sh scripts/create_tar_gz.sh "$package_stage" "$archive" "$root_name"
-
-(
-  cd "$dist_dir"
-  sha256sum "$(basename "$archive")" >>"$(basename "$checksums")"
-)
+lql_write_package "$archive" "$checksums" "$root_name" append
 
 printf 'package clql: wrote %s and %s\n' "$archive" "$checksums"

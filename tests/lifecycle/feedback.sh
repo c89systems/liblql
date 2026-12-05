@@ -31,13 +31,13 @@ for script in check_owned_path.sh build.sh deps.sh check_lua_symbols.sh \
   cp "$work/step" "$checkout/scripts/$script"
   chmod +x "$checkout/scripts/$script"
 done
-cp "$root/scripts/"{check_thread_stack.sh,package_output.sh,remove_path.sh} "$checkout/scripts/"
+cp "$root/scripts/"{check_thread_stack.sh,create_tar_gz.sh,package_output.sh,remove_path.sh} "$checkout/scripts/"
 for tool in cmake ctest go; do
   cp "$work/step" "$checkout/bin/$tool"
   chmod +x "$checkout/bin/$tool"
 done
 export PATH="$checkout/bin:$PATH"
-gates='ctest-contract test thread-stack-check development-runtime-check valgrind sdk-parity-gate direct-perf-gate package-verify'
+gates='ctest-contract test test-release musl-stack-check development-runtime-check valgrind sdk-parity-gate direct-perf-gate package-verify'
 run_graph() {
   : >"$TRACE"
   make --no-print-directory -C "$checkout" prerelease TEST_ALL_GATES="$gates" \
@@ -59,9 +59,9 @@ done
 [[ $(grep -Fc 'cmake --preset release' "$TRACE") == 1 ]] || fail 'release build configured twice'
 [[ $(grep -Fc 'cmake --install build/release --prefix build/lua-sdk' "$TRACE") == 1 ]] || fail 'Lua SDK installed twice'
 [[ $(count go) == 2 ]] || fail 'benchmark tools were rebuilt per parity gate'
-[[ $(count ctest) == 4 ]] || fail 'native debug/release and musl debug/release coverage changed'
+[[ $(count ctest) == 3 ]] || fail 'native Debug and musl Debug/Release coverage changed'
 grep -F 'ctest --preset debug ' "$TRACE" >/dev/null || fail 'native debug tests omitted'
-for preset in release musl-debug musl-release; do
+for preset in musl-debug musl-release; do
   [[ $(grep -Fc "ctest --test-dir build/$preset " "$TRACE") == 1 ]] || fail "$preset tests duplicated or omitted"
 done
 previous=0
@@ -78,6 +78,11 @@ for step in check_direct_parity_smoke.sh check_direct_parity_matrix.sh; do
   [[ $(count run_linux_release_matrix.sh) == 0 ]] || fail 'packaged after a failed gate'
 done
 unset FAIL_STEP
+: >"$TRACE"
+make --no-print-directory -C "$checkout" test-all-gates TEST_ALL_GATES=test-release \
+  >"$work/make.log" 2>&1 || { cat "$work/make.log"; fail 'optimized test-all lane failed'; }
+grep -Fx 'ctest --test-dir build/release --stop-on-failure --output-on-failure --no-tests=error' \
+  "$TRACE" >/dev/null || fail 'test-all skipped the full optimized native suite'
 : >"$TRACE"
 mkdir -p "$checkout/build/rehearsal"
 ln -s rehearsal "$checkout/build/rehearsal-link"
@@ -128,6 +133,22 @@ done
   lql_reset_binary_inventory
   [[ ! -e "$dist_dir/$sdk" && ! -e "$binary_manifest" ]] || fail 'left owned artifacts after reset'
   grep -Fx 'unrelated output' "$dist_dir/keep" >/dev/null
+
+  mkdir -p "$package_stage/payload" "$work/fail-gzip"
+  printf 'test bytes\n' >"$package_stage/payload/file"
+  printf '#!/bin/sh\nexit 87\n' >"$work/fail-gzip/gzip"
+  chmod +x "$work/fail-gzip/gzip"
+  archive=$dist_dir/$sdk
+  checksums=$dist_dir/liblql-0.4.1-BINARY-SHA256
+  if PATH="$work/fail-gzip:$PATH" lql_write_package "$archive" "$checksums" payload reset; then
+    fail 'accepted failed archive compression'
+  fi
+  [[ ! -e "$archive" && ! -e "$checksums" ]] || fail 'published a partial archive'
+  [[ -z $(find "$dist_dir" -maxdepth 1 -name '.package.*' -print) ]] ||
+    fail 'left pending archive scratch'
+  lql_package_output binary
+  lql_write_package "$archive" "$checksums" payload reset
+  (cd "$dist_dir" && sha256sum -c "${checksums##*/}") >/dev/null
 )
 
 # Keep every heap scenario, the reused pass, and the eight-repeat sentinel.

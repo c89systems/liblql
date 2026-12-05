@@ -28,7 +28,12 @@ cmake --preset "$preset" \
   -DLQL_BUILD_SHARED=ON \
   -DLQL_BUILD_BINARY=ON \
   -DLQL_CLQL_STATIC=ON \
-  -DLQL_BUILD_DIRECT_PROBE=OFF
+  -DLQL_BUILD_DIRECT_PROBE=OFF \
+  -DLQL_INSTALL=ON \
+  -DCMAKE_INSTALL_BINDIR:PATH=bin \
+  -DCMAKE_INSTALL_LIBDIR:PATH=lib \
+  -DCMAKE_INSTALL_INCLUDEDIR:PATH=include \
+  -DCMAKE_INSTALL_DATADIR:PATH=share
 cmake --build --preset "$preset"
 if [ ! -f "$version_header" ]; then
   printf 'package: missing generated version header: %s\n' "$version_header" >&2
@@ -58,15 +63,6 @@ elif [ "$checksum_mode" != "append" ]; then
 fi
 cmake --install "$build_dir" --prefix "$stage"
 
-sh scripts/create_tar_gz.sh "$package_stage" "$archive" "$root_name"
-
-(
-  cd "$dist_dir"
-  if [ "$checksum_mode" = "append" ]; then
-    sha256sum "$(basename "$archive")" >>"$(basename "$checksums")"
-  else
-    sha256sum "$(basename "$archive")" >"$(basename "$checksums")"
-  fi
-)
+lql_write_package "$archive" "$checksums" "$root_name" "$checksum_mode"
 
 printf 'package: wrote %s and %s\n' "$archive" "$checksums"

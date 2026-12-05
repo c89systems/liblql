@@ -71,12 +71,21 @@ cmake --preset "$preset" >"$work/configure.log" 2>&1
 check_cache
 poison_cache
 status=0
+cmake --preset "$preset" \
+  -DCMAKE_INSTALL_BINDIR:PATH="$fixture/build/elsewhere" \
+  -DCMAKE_INSTALL_LIBDIR:PATH="$fixture/build/elsewhere" \
+  -DCMAKE_INSTALL_INCLUDEDIR:PATH="$fixture/build/elsewhere" \
+  -DCMAKE_INSTALL_DATADIR:PATH="$fixture/build/elsewhere" >"$work/configure.log" 2>&1
 sh scripts/package.sh arm64-apple-darwin >"$work/sdk.log" 2>&1 || status=$?
 if [[ "$status" != 73 ]]; then
   cat "$work/sdk.log"
   fail "SDK packaging stopped with $status before staging"
 fi
 check_cache
+for entry in BINDIR:bin LIBDIR:lib INCLUDEDIR:include DATADIR:share; do
+  grep -Fx "CMAKE_INSTALL_${entry%:*}:PATH=${entry#*:}" "$cache" >/dev/null ||
+    fail "packaging retained an unsafe install destination for ${entry%:*}"
+done
 touch dist/liblql-0.0.0-CHECKSUMS dist/liblql-0.0.0-arm64-apple-darwin.tar.gz
 status=0
 DENY_BUILD=86 sh scripts/package_clql.sh arm64-apple-darwin >"$work/cli.log" 2>&1 ||

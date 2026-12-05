@@ -2,7 +2,7 @@ LQL_OPERATIONS := help deps deps-debug deps-release deps-cross toolchain-check t
 
 LQL_BUILD_JOBS ?= 8
 LQL_BINARY_PACKAGE_DIR ?= build/package-binary
-LQL_OPERATIONS += reference-lql reference-benchmarks cli-parity-driver cli-parity-contract format-check thread-stack-check package-qemu-smoke
+LQL_OPERATIONS += reference-lql reference-benchmarks cli-parity-driver cli-parity-contract format-check test-release thread-stack-check musl-stack-check package-qemu-smoke
 .DEFAULT_GOAL := help
 .PHONY: $(LQL_OPERATIONS) lifecycle-workspace
 export CMAKE_BUILD_PARALLEL_LEVEL := $(LQL_BUILD_JOBS)
@@ -18,7 +18,7 @@ lifecycle-workspace:
 	@sh scripts/check_owned_path.sh '$(CURDIR)/build' '$(CURDIR)/dist' '$(CURDIR)/.cache'
 	@mkdir -p "$(TMPDIR)"
 
-TEST_ALL_GATES ?= cli-parity-contract lifecycle-check lifecycle-version-contract target-tool-check toolchain-policy-check ctest-contract selector-ast-contract sdk-parity-contract direct-reset direct-no-lonejson test thread-stack-check development-runtime-check mutation-literal-parity shared-only-smoke lua-test lua-rock-toolchain-override-check lua-cli-smoke lua-cli-clql-parity lua-cli-parity lua-artifact-privacy-regression dependency-cache-privacy-regression valgrind fuzz-smoke install-smoke clql-smoke clql-selector-parity clql-mutation-parity package-verify sdk-parity-gate direct-perf-gate direct-callback-whitespace direct-live-heap format-check
+TEST_ALL_GATES ?= cli-parity-contract lifecycle-check lifecycle-version-contract target-tool-check toolchain-policy-check ctest-contract selector-ast-contract sdk-parity-contract direct-reset direct-no-lonejson test test-release musl-stack-check development-runtime-check mutation-literal-parity shared-only-smoke lua-test lua-rock-toolchain-override-check lua-cli-smoke lua-cli-clql-parity lua-cli-parity lua-artifact-privacy-regression dependency-cache-privacy-regression valgrind fuzz-smoke install-smoke clql-smoke clql-selector-parity clql-mutation-parity package-verify sdk-parity-gate direct-perf-gate direct-callback-whitespace direct-live-heap format-check
 
 help:
 	@printf '%s\n' \
@@ -42,6 +42,7 @@ help:
 	  'make build-debug-lua build the Lua 5.5 facade module' \
 	  'make test          build and run the direct-stream test suite' \
 	  'make test-debug    alias for make test' \
+	  'make test-release  run the optimized native CTest suite' \
 	  'make thread-stack-check verify default and 64 KiB workers on glibc/musl, Debug/Release' \
 	  'make mutation-literal-parity  verify C and pinned Go mutation literal semantics' \
 	  'make shared-only-smoke  configure, build, and test without liblql.a' \
@@ -177,13 +178,18 @@ test: build-debug
 
 test-debug: test
 
+test-release: build-release
+	@ctest --test-dir build/release --stop-on-failure --output-on-failure --no-tests=error
+
 mutation-literal-parity: test
 	@cd reference/go-benchmark && go test .
 
 shared-only-smoke:
 	@sh scripts/check_shared_only_build.sh
 
-thread-stack-check: test build-release
+thread-stack-check: test-release musl-stack-check
+
+musl-stack-check: test
 	@sh scripts/check_thread_stack.sh
 
 cross-build: build-debug-lua thread-stack-check
@@ -296,7 +302,7 @@ release-matrix: build-debug-lua
 
 # The matrix supplies binary artifact proof and source reconstruction supplies
 # the native Release suite. The version contract runs before this proof graph.
-release-pipeline: check-test-all-gates $(filter-out package-verify lifecycle-version-contract,$(TEST_ALL_GATES)) direct-parity-matrix release-matrix
+release-pipeline: check-test-all-gates $(filter-out package-verify lifecycle-version-contract test-release,$(TEST_ALL_GATES)) direct-parity-matrix release-matrix
 
 prerelease: lifecycle-version-contract release-pipeline
 

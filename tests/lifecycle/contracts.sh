@@ -72,6 +72,24 @@ done
 cmake --install "$root/build/debug" --prefix "$work/development-cli" --component clql
 [[ ! -e "$work/development-cli" ]] || fail 'installed the development CLI component'
 
+# CMake accepts lowercase Debug and SDK install paths outside the CLI component.
+if [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]]; then
+  fixture_build=$root/build/lifecycle-check/lowercase-debug
+  cmake -S "$root" -B "$fixture_build" -G Ninja \
+    -DCMAKE_TOOLCHAIN_FILE="$root/cmake/cpkt-toolchain.cmake" \
+    -DLQL_TARGET_ID=x86_64-linux-gnu -DCMAKE_BUILD_TYPE=debug \
+    -DLQL_CLQL_STATIC=ON -DLQL_BUILD_DIRECT_PROBE=OFF \
+    -DCMAKE_INSTALL_BINDIR="$fixture_build/outside-cli/bin" \
+    -DCMAKE_INSTALL_DATADIR="$fixture_build/outside-cli/share"
+  cmake --build "$fixture_build" --target clql lql_thread_stack_test
+  ctest --test-dir "$fixture_build" -R '^lql\.thread_stack\.contract$' \
+    --stop-on-failure --output-on-failure --no-tests=error
+  cmake --install "$fixture_build" --prefix "$work/portable-cli" --component clql
+  [[ -x "$work/portable-cli/bin/clql" && -f "$work/portable-cli/share/doc/clql/README.md" ]] ||
+    fail 'portable CLI component lost its package layout'
+  [[ ! -e "$fixture_build/outside-cli" ]] || fail 'CLI component escaped its staging prefix'
+fi
+
 # Exercise actual archive entrypoints under differing umasks and timestamps.
 for round in one two; do
  (

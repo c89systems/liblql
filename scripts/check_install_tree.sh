@@ -23,13 +23,10 @@ export PKG_CONFIG_SYSROOT_DIR=
 toolchain_override=OFF
 runtime_loader=
 runtime_dirs=
-runtime_flags=
-consumer_rpath=
 if [ "${LIBLQL_TOOLCHAIN_OVERRIDE:-}" = "1" ]; then
   toolchain_override=ON
   cc_name=${CC:-cc}
   cc=$(command -v "$cc_name" 2>/dev/null || :)
-  consumer_rpath="-Wl,-rpath,$prefix_abs/lib"
 else
   toolchain_description=$(scripts/cpkt-toolchains.sh discover x86_64-linux-gnu)
   toolchain_value() {
@@ -43,16 +40,6 @@ else
     printf '%s\n' 'install-tree check: selected Bootlin runtime metadata is incomplete' >&2
     exit 1
   fi
-  runtime_flags="-Wl,--dynamic-linker=$runtime_loader"
-  old_ifs=$IFS
-  IFS=:
-  set -- $runtime_dirs
-  IFS=$old_ifs
-  for runtime_dir
-  do
-    runtime_flags="$runtime_flags -Wl,--disable-new-dtags -Wl,-rpath,$runtime_dir"
-  done
-  consumer_rpath="-Wl,--disable-new-dtags -Wl,-rpath,$prefix_abs/lib"
 fi
 if [ ! -x "$cc" ]; then
   printf 'install-tree check: missing C compiler: %s\n' "${cc_name:-$cc}" >&2
@@ -160,14 +147,34 @@ if pkg-config --exists "liblql >= $future"; then
   printf 'install-tree check: pkg-config accepted a future SDK version %s\n' "$future" >&2
   exit 1
 fi
-cflags=$(pkg-config --cflags liblql)
-libs=$(pkg-config --libs liblql)
-"$cc" $cflags "$work/smoke.c" $libs $runtime_flags $consumer_rpath \
-  -o "$work/pkgconfig/consumer"
+compile_pkg_config_consumer() (
+  source_file=$1
+  executable=$2
+  shift 2
+  flags=$(pkg-config "$@" --cflags --libs "liblql >= $baseline") || return 1
+  static_mode=${1:-}
+  set -- "$cc" "$source_file" -o "$executable" "-Wl,-rpath,$prefix_abs/lib"
+  if [ "$toolchain_override" != ON ]; then
+    set -- "$@" "-Wl,--dynamic-linker=$runtime_loader" "-Wl,--disable-new-dtags"
+    old_ifs=$IFS
+    IFS=:
+    set -f
+    for runtime_dir in $runtime_dirs; do
+      set -- "$@" "-Wl,-rpath,$runtime_dir"
+    done
+    IFS=$old_ifs
+  fi
+  if [ "$static_mode" = --static ]; then
+    set -- "$@" "-Wl,-Bstatic"
+  fi
+  # pkg-config escapes paths for a command line. xargs decodes that quoting
+  # without evaluating the package metadata as shell code.
+  printf '%s\n' "$flags" | xargs -x sh -c 'cc=$1; shift; exec "$cc" "$@" -Wl,-Bdynamic' sh "$@"
+)
+
+compile_pkg_config_consumer "$work/smoke.c" "$work/pkgconfig/consumer"
 if [ -f "$prefix/lib/liblql.a" ]; then
-  static_libs=$(pkg-config --static --libs "liblql >= $baseline")
-  "$cc" $cflags "$work/smoke.c" -Wl,-Bstatic $static_libs -Wl,-Bdynamic \
-    $runtime_flags -o "$work/pkgconfig/consumer_static"
+  compile_pkg_config_consumer "$work/smoke.c" "$work/pkgconfig/consumer_static" --static
   "$work/pkgconfig/consumer_static"
 fi
 
@@ -183,8 +190,8 @@ cat >"$work/private.c" <<'PRIVATE'
 extern int lql_json_scan_flat_eq_ndjson(void);
 int main(void) { return lql_json_scan_flat_eq_ndjson(); }
 PRIVATE
-if "$cc" "$work/private.c" $libs $runtime_flags $consumer_rpath \
-  -o "$work/private-consumer" >"$work/private.log" 2>&1; then
+if compile_pkg_config_consumer "$work/private.c" "$work/private-consumer" \
+  >"$work/private.log" 2>&1; then
   printf '%s\n' 'install-tree check: private implementation symbol was linkable' >&2
   exit 1
 fi

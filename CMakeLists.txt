@@ -93,10 +93,11 @@ include(LqlLuaRuntime)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   get_property(lql_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
-  if(BUILD_TESTING OR CMAKE_BUILD_TYPE STREQUAL "Debug" OR lql_multi_config)
+  string(TOUPPER "${CMAKE_BUILD_TYPE}" lql_build_type)
+  if(BUILD_TESTING OR lql_build_type STREQUAL "DEBUG" OR lql_multi_config)
     find_package(Threads REQUIRED)
   endif()
-  if(CMAKE_BUILD_TYPE STREQUAL "Debug" OR lql_multi_config)
+  if(lql_build_type STREQUAL "DEBUG" OR lql_multi_config)
     include(CheckCSourceCompiles)
     check_c_source_compiles([=[
       #include <features.h>
@@ -460,13 +461,14 @@ if(LQL_INSTALL)
           DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/liblql")
   # Packaging selects the portable CLI lane, with no development loader/RPATH.
   if(LQL_BUILD_BINARY AND LQL_CLQL_STATIC)
-    install(TARGETS clql RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+    # This component has a fixed archive layout, independent of SDK destinations.
+    install(TARGETS clql RUNTIME DESTINATION bin
             COMPONENT clql EXCLUDE_FROM_ALL)
     install(FILES LICENSE README.md
-            DESTINATION "${CMAKE_INSTALL_DATADIR}/doc/clql"
+            DESTINATION share/doc/clql
             COMPONENT clql EXCLUDE_FROM_ALL)
     install(FILES docs/liblql-self-contained-execution-spec.md
-            DESTINATION "${CMAKE_INSTALL_DATADIR}/doc/clql/docs"
+            DESTINATION share/doc/clql/docs
             COMPONENT clql EXCLUDE_FROM_ALL)
   endif()
 endif()

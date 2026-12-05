@@ -4,26 +4,27 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 build_root=${LQL_PKGCONFIG_MULTIARCH_BUILD_DIR:-"$root/build/pkgconfig-multiarch"}
 toolchain_override=${LIBLQL_TOOLCHAIN_OVERRIDE:-}
-toolchain=$($root/scripts/cpkt-toolchains.sh discover x86_64-linux-gnu)
 
 toolchain_value() {
   printf '%s\n' "$toolchain" | sed -n "s/^$1=//p"
 }
 
 if [ "$toolchain_override" = "1" ]; then
+  build_root=$build_root/override
   cc_name=${CC:-cc}
   cc=$(command -v "$cc_name" 2>/dev/null || :)
 else
+  toolchain=$("$root/scripts/cpkt-toolchains.sh" discover x86_64-linux-gnu)
   cc=$(toolchain_value cc)
+  sysroot=$(toolchain_value sysroot)
+  runtime_loader=$sysroot/lib/ld-linux-x86-64.so.2
+  runtime_dirs=$sysroot/lib:$sysroot/usr/lib
+  readelf_tool=$(toolchain_value readelf)
 fi
 if [ ! -x "$cc" ]; then
   printf 'pkg-config multiarch: missing C compiler: %s\n' "${cc_name:-$cc}" >&2
   exit 1
 fi
-sysroot=$(toolchain_value sysroot)
-runtime_loader=$sysroot/lib/ld-linux-x86-64.so.2
-runtime_dirs=$sysroot/lib:$sysroot/usr/lib
-readelf_tool=$(toolchain_value readelf)
 if [ "$toolchain_override" != "1" ] && \
    { [ -z "$runtime_loader" ] || [ -z "$runtime_dirs" ] || [ ! -x "$readelf_tool" ]; }; then
   printf '%s\n' 'pkg-config multiarch: incomplete Bootlin runtime metadata' >&2
@@ -46,8 +47,15 @@ check_case() {
   consumer_dir=$build_root/$name/consumer
   mkdir -p "$consumer_dir"
 
+  if [ -f "$build_dir/CMakeCache.txt" ]; then
+    cached_cc=$(sed -n 's/^CMAKE_C_COMPILER:[^=]*=//p' "$build_dir/CMakeCache.txt")
+    if [ "$cached_cc" != "$cc" ]; then
+      sh "$root/scripts/remove_path.sh" "$build_dir"
+    fi
+  fi
   cmake -S "$root" -B "$build_dir" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$root/cmake/cpkt-toolchain.cmake" \
+    -DCMAKE_C_COMPILER:FILEPATH="$cc" \
     -DLQL_TARGET_ID=x86_64-linux-gnu \
     -DCMAKE_INSTALL_PREFIX="$install_prefix" \
     -DCMAKE_INSTALL_LIBDIR="$libdir" \
@@ -55,6 +63,11 @@ check_case() {
     -DBUILD_TESTING=OFF \
     -DLQL_BUILD_BINARY=OFF \
     -DLQL_BUILD_DIRECT_PROBE=OFF >/dev/null
+  configured_cc=$(sed -n 's/^CMAKE_C_COMPILER:[^=]*=//p' "$build_dir/CMakeCache.txt")
+  if [ "$configured_cc" != "$cc" ]; then
+    printf 'pkg-config multiarch: %s did not configure with %s\n' "$name" "$cc" >&2
+    exit 1
+  fi
   cmake --build "$build_dir" >/dev/null
   if [ -n "$destdir" ]; then
     DESTDIR="$destdir" cmake --install "$build_dir" >/dev/null

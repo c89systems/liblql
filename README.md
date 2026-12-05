@@ -156,7 +156,8 @@ binary; its 89 selector and 361 mutation cases are checked-in fixtures under
 Required checks fail on missing inputs, and CTest selections reject empty suites.
 `make format-check` verifies formatting without editing sources.
 
-`make test` is the short native build/test loop. On glibc, Debug tests
+`make test` is the short native build/test loop. `make test-all` also runs
+the optimized native suite exposed by `make test-release`. On glibc, Debug tests
 run their application processes with a guarded 128 KiB default worker stack
 and check that nested workers inherit the default and explicit sizes are honored.
 `make thread-stack-check` also exercises the native musl worker defaults.
