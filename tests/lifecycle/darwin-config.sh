@@ -41,6 +41,7 @@ fi
 case "$1" in
   --build) printf 'build\n' >>"$PACKAGE_TRACE"; exit 0 ;;
   --install)
+    test -z "${DESTDIR:-}" || exit 87
     case "$*" in
       *' --component clql') printf 'CLI\n' >>"$PACKAGE_TRACE" ;;
       *) printf 'SDK\n' >>"$PACKAGE_TRACE" ;;
@@ -85,7 +86,8 @@ cmake --preset "$preset" \
   -DCMAKE_INSTALL_INCLUDEDIR:PATH="$fixture/build/elsewhere" \
   -DCMAKE_INSTALL_DATADIR:PATH="$fixture/build/elsewhere" >"$work/configure.log" 2>&1
 : >"$PACKAGE_TRACE"
-sh scripts/package.sh arm64-apple-darwin release sdk-and-cli >"$work/package.log" 2>&1 || {
+DESTDIR="$work/elsewhere" sh scripts/package.sh arm64-apple-darwin release sdk-and-cli \
+  >"$work/package.log" 2>&1 || {
   cat "$work/package.log"; fail 'SDK and CLI packaging failed';
 }
 cmp -s "$PACKAGE_TRACE" <(printf 'build\nSDK\nCLI\n') ||

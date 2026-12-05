@@ -5,8 +5,8 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 
 project=liblql
-dist_dir=${LQL_DIST_DIR:-dist}
-sh "$root/scripts/check_owned_path.sh" "$dist_dir"
+. scripts/package_output.sh
+lql_package_output release
 checksum_mode=${LQL_PACKAGE_CHECKSUM_MODE:-reset}
 build_dir=${LQL_SOURCE_PACKAGE_BUILD_DIR:-build/package-source}
 sh "$root/scripts/check_owned_path.sh" "$build_dir"

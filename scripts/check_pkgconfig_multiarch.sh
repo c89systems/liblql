@@ -70,8 +70,13 @@ check_case() {
   fi
   cmake --build "$build_dir" >/dev/null
   if [ -n "$destdir" ]; then
+    sh "$root/scripts/remove_path.sh" "$destdir"
     DESTDIR="$destdir" cmake --install "$build_dir" >/dev/null
   else
+    sh "$root/scripts/remove_path.sh" "$install_prefix"
+    case "$libdir" in
+      /*) sh "$root/scripts/remove_path.sh" "$libdir" ;;
+    esac
     cmake --install "$build_dir" >/dev/null
   fi
 

@@ -48,6 +48,22 @@ for source in cmake environment; do
   grep -Fx "liblql_DIR:PATH=$sdk/lib/cmake/liblql" "$work/runner/CMakeCache.txt" >/dev/null
 done
 
+multiarch=lib/x86_64-linux-gnu
+cmake -S "$root" -B "$work/multiarch-build" -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$root/cmake/cpkt-toolchain.cmake" -DLQL_TARGET_ID=x86_64-linux-gnu \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR="$multiarch" \
+  -DBUILD_TESTING=OFF -DLQL_BUILD_BINARY=OFF -DLQL_BUILD_DIRECT_PROBE=OFF \
+  >"$work/multiarch.log" 2>&1 &&
+cmake --build "$work/multiarch-build" >>"$work/multiarch.log" 2>&1 &&
+cmake --install "$work/multiarch-build" --prefix "$work/multiarch-sdk" >>"$work/multiarch.log" 2>&1 &&
+cmake -S "$root" -B "$work/runner" -DLQL_LUA_SDK_PREFIX="$work/multiarch-sdk" \
+  -DCMAKE_INSTALL_LIBDIR="$multiarch" >>"$work/multiarch.log" 2>&1 &&
+cmake --build "$work/runner" --target lql_lua_runner >>"$work/multiarch.log" 2>&1 || {
+  cat "$work/multiarch.log"; fail 'multiarch SDK discovery and runner link failed';
+}
+grep -Fx "liblql_DIR:PATH=$work/multiarch-sdk/$multiarch/cmake/liblql" \
+  "$work/runner/CMakeCache.txt" >/dev/null
+
 mkdir "$work/empty"
 if cmake -S "$root" -B "$work/runner" \
   -DLQL_LUA_SDK_PREFIX="$work/empty" \

@@ -79,6 +79,13 @@ for step in check_direct_parity_smoke.sh check_direct_parity_matrix.sh; do
 done
 unset FAIL_STEP
 : >"$TRACE"
+if make --no-print-directory -C "$checkout" prerelease \
+  TEST_ALL_GATES="$gates" LQL_RELEASE_TARGETS=x86_64-linux-musl >"$work/make.log" 2>&1; then
+  fail 'prerelease accepted a partial release matrix'
+fi
+grep -Fq 'unset LQL_RELEASE_TARGETS' "$work/make.log" || fail 'missing partial matrix diagnostic'
+[[ ! -s "$TRACE" ]] || fail 'prerelease started checks with a partial release matrix'
+: >"$TRACE"
 make --no-print-directory -C "$checkout" test-all-gates TEST_ALL_GATES=test-release \
   >"$work/make.log" 2>&1 || { cat "$work/make.log"; fail 'optimized test-all lane failed'; }
 grep -Fx 'ctest --test-dir build/release --stop-on-failure --output-on-failure --no-tests=error' \
@@ -151,6 +158,13 @@ done
   lql_package_output binary
   lql_write_package "$archive" "$checksums" payload reset
   (cd "$dist_dir" && sha256sum -c "${checksums##*/}") >/dev/null
+  if LQL_DIST_DIR=build/rehearsal lql_package_output release; then
+    fail 'release output overlapped the selected rehearsal'
+  fi
+  if LQL_DIST_DIR=build/rehearsal LQL_BINARY_PACKAGE_DIR=build/another lql_package_output release; then
+    fail 'release output overwrote an earlier rehearsal'
+  fi
+  (cd build/rehearsal && sha256sum -c "${checksums##*/}") >/dev/null
 )
 
 # Keep every heap scenario, the reused pass, and the eight-repeat sentinel.

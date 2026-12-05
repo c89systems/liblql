@@ -12,7 +12,7 @@ export TMPDIR := $(CURDIR)/build/tmp
 # Multiple public operations share mutable build/install trees.
 .NOTPARALLEL:
 
-$(filter-out help clean clean-dist print-test-all-gates print-release-version release-upload-list lua-env,$(LQL_OPERATIONS)): | lifecycle-workspace
+$(filter-out help clean clean-dist print-test-all-gates print-release-version release-upload-list lua-env release release-pipeline prerelease prerelease-hardening,$(LQL_OPERATIONS)): | lifecycle-workspace
 
 lifecycle-workspace:
 	@sh scripts/check_owned_path.sh '$(CURDIR)/build' '$(CURDIR)/dist' '$(CURDIR)/.cache'
@@ -302,9 +302,13 @@ release-matrix: build-debug-lua
 
 # The matrix supplies binary artifact proof and source reconstruction supplies
 # the native Release suite. The version contract runs before this proof graph.
-release-pipeline: check-test-all-gates $(filter-out package-verify lifecycle-version-contract test-release,$(TEST_ALL_GATES)) direct-parity-matrix release-matrix
+release-pipeline: full-release-targets check-test-all-gates $(filter-out package-verify lifecycle-version-contract test-release,$(TEST_ALL_GATES)) direct-parity-matrix release-matrix
 
-prerelease: lifecycle-version-contract release-pipeline
+prerelease: full-release-targets lifecycle-version-contract release-pipeline
+
+.PHONY: full-release-targets
+full-release-targets:
+	@test -z "$$LQL_RELEASE_TARGETS" || { echo 'release pipeline: unset LQL_RELEASE_TARGETS to verify the full matrix' >&2; exit 1; }
 
 prerelease-hardening: prerelease
 

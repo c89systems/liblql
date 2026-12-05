@@ -354,7 +354,9 @@ if(LQL_BUILD_LUA)
     # An explicit prefix owns discovery when a runner previously used another SDK.
     unset(liblql_DIR CACHE)
     find_package(liblql ${LQL_RESOLVED_VERSION} CONFIG REQUIRED
-      PATHS "${LQL_LUA_SDK_PREFIX}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+      PATHS "${LQL_LUA_SDK_PREFIX}"
+      PATH_SUFFIXES "${CMAKE_INSTALL_LIBDIR}/cmake/liblql"
+      NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
   else()
     if(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE STREQUAL "ONLY")
       # The caller's SDK prefixes are additional target roots for Config lookup.

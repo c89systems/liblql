@@ -166,6 +166,8 @@ serial Make graph for the full checks, broad SDK parity, and release packages;
 it reuses native/Lua prerequisites and benchmark tools within that invocation.
 The source archive reconstruction runs the optimized native suite. The matrix
 supplies final-byte verification, including the native SDK and CLI.
+`make prerelease` requires the full target matrix. Target selection through
+`LQL_RELEASE_TARGETS` is available for standalone matrix preparation.
 Host version/tag/source-packaging behavior runs once; five small cache-routing
 tests cover local, global, mixed, spaced, and no-HOME environments separately.
 The 24 heap profiles retain both first-use and reused execution, the 100 MiB

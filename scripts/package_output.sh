@@ -5,26 +5,33 @@ lql_package_output() {
   CDPATH= cd -P -- "$root" || return 1
   root=$PWD
   dist_dir=${LQL_DIST_DIR:-dist}
+  release_dir=$(realpath -m -- "$dist_dir")
+  binary_output=${LQL_BINARY_PACKAGE_DIR:-build/package-binary}
+  binary_dir=$(realpath -m -- "$binary_output")
   package_stage=build/package
   checksum_suffix=CHECKSUMS
+  case "$binary_dir/" in
+    "$release_dir/"*) lql_package_overlap; return 1 ;;
+  esac
+  case "$release_dir/" in
+    "$binary_dir/"*) lql_package_overlap; return 1 ;;
+  esac
   case "$1" in
-    release) ;;
+    release)
+      for manifest in "$dist_dir"/liblql-*-BINARY-SHA256; do
+        if [ -e "$manifest" ] || [ -L "$manifest" ]; then
+          printf 'package: release output contains a binary rehearsal manifest: %s\n' "$manifest" >&2
+          return 1
+        fi
+      done
+      ;;
     binary)
-      release_dir=$(realpath -m -- "$dist_dir")
-      dist_dir=${LQL_BINARY_PACKAGE_DIR:-build/package-binary}
-      binary_dir=$(realpath -m -- "$dist_dir")
       case "$binary_dir" in
         "$root/build/"*) ;;
         *)
-          printf 'binary rehearsal: output must be under build/: %s\n' "$dist_dir" >&2
+          printf 'binary rehearsal: output must be under build/: %s\n' "$binary_output" >&2
           return 1
           ;;
-      esac
-      case "$binary_dir/" in
-        "$release_dir/"*) lql_package_overlap "$release_dir"; return 1 ;;
-      esac
-      case "$release_dir/" in
-        "$binary_dir/"*) lql_package_overlap "$release_dir"; return 1 ;;
       esac
       dist_dir=$binary_dir
       if [ -L "$dist_dir/stage" ] || [ -L "$dist_dir/verify" ]; then
@@ -41,7 +48,7 @@ lql_package_output() {
 }
 
 lql_package_overlap() {
-  printf 'binary rehearsal: %s overlaps release output %s\n' "$dist_dir" "$1" >&2
+  printf 'binary rehearsal: %s overlaps release output %s\n' "$binary_output" "$dist_dir" >&2
 }
 
 lql_binary_owns() {
