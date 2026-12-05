@@ -2,14 +2,56 @@
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
-prefix=$1
-sh "$root/scripts/check_owned_path.sh" --no-symlinks "$prefix"
+sh "$root/scripts/check_owned_path.sh" --no-symlinks "$1" "$2"
+build_dir=$(realpath -m -- "$1")
+prefix=$(realpath -m -- "$2")
+. "$root/scripts/package_output.sh"
+if lql_paths_overlap "$build_dir" "$prefix"; then
+  printf 'Lua SDK: output overlaps its build directory: %s\n' "$prefix" >&2
+  exit 1
+fi
+case "$root/build/tmp/" in
+  "$prefix/"*) printf 'Lua SDK: output contains its staging directory: %s\n' "$prefix" >&2; exit 1 ;;
+esac
 
-# A warm CMake install may keep a destination symlink to its source. Prepare
-# a clean payload and replace the owned entries without following old links.
+# An SDK owns its installation prefix. Reject paths with unrelated payloads
+# before discarding old exports, libraries, and links from that installation.
+if [ -e "$prefix" ]; then
+  [ -d "$prefix" ] || { printf 'Lua SDK: expected an installation directory: %s\n' "$prefix" >&2; exit 1; }
+  find "$prefix" -mindepth 1 -exec sh -c '
+    prefix=$1
+    shift
+    for path do
+      relative=${path#"$prefix/"}
+      case $relative in
+        lib/x86_64-linux-gnu|lib64) relative=lib ;;
+        lib/x86_64-linux-gnu/*) relative=lib/${relative#lib/x86_64-linux-gnu/} ;;
+        lib64/*) relative=lib/${relative#lib64/} ;;
+      esac
+      case $relative in
+        include|include/lql|include/lql/*|share|share/doc|share/doc/liblql|share/doc/liblql/*) ;;
+        lib|lib/cmake|lib/cmake/liblql|lib/cmake/liblql/*|lib/pkgconfig|lib/pkgconfig/liblql.pc) ;;
+        lib/liblql.a|lib/liblql.so|lib/liblql.so.*) ;;
+        *) printf "Lua SDK: unexpected entry in installation prefix: %s\n" "$path" >&2; exit 1 ;;
+      esac
+    done
+  ' sh "$prefix" {} +
+fi
+
 mkdir -p "$root/build/tmp"
 stage=$(mktemp -d "$root/build/tmp/lua-sdk-install.XXXXXXXX")
-trap 'sh "$root/scripts/remove_path.sh" "$stage"' EXIT
-CMAKE_INSTALL_MODE=COPY DESTDIR="$stage" cmake --install "$root/build/release" --prefix /sdk
-mkdir -p "$prefix"
-cp -a --remove-destination "$stage/sdk"/* "$prefix/"
+cleanup() {
+  if [ -d "$stage/previous" ] && [ ! -e "$prefix" ]; then
+    mv -T -- "$stage/previous" "$prefix" || return
+  fi
+  sh "$root/scripts/remove_path.sh" "$stage"
+}
+trap cleanup EXIT
+CMAKE_INSTALL_MODE=COPY DESTDIR="$stage" cmake --install "$build_dir" --prefix /sdk
+[ -d "$stage/sdk" ] || { printf '%s\n' 'Lua SDK: CMake installed no SDK payload' >&2; exit 1; }
+mkdir -p "$(dirname -- "$prefix")"
+if [ -d "$prefix" ]; then
+  chmod --reference="$prefix" "$stage/sdk"
+  mv -T -- "$prefix" "$stage/previous"
+fi
+mv -T -- "$stage/sdk" "$prefix"

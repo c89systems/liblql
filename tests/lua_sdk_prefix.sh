@@ -56,7 +56,7 @@ multiarch=lib/x86_64-linux-gnu
 cmake -S "$root" -B "$work/multiarch-build" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$root/cmake/cpkt-toolchain.cmake" -DLQL_TARGET_ID=x86_64-linux-gnu \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR="$multiarch" \
-  -DBUILD_TESTING=OFF -DLQL_BUILD_BINARY=OFF -DLQL_BUILD_DIRECT_PROBE=OFF \
+  -DBUILD_TESTING=OFF -DLQL_BUILD_BINARY=OFF -DLQL_BUILD_STATIC=ON -DLQL_BUILD_DIRECT_PROBE=OFF \
   >"$work/multiarch.log" 2>&1 &&
 cmake --build "$work/multiarch-build" >>"$work/multiarch.log" 2>&1 &&
 CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install "$work/multiarch-build" \
@@ -135,4 +135,28 @@ RUNNER
 chmod +x "$work/check-stack-env"
 LQL_LUAROCKS_TREE="$work/rock" LQL_LUA_RUNNER="$work/check-stack-env" \
   sh scripts/check_lua_cli_smoke.sh
+
+# A shared-only refresh must retire an earlier SDK's static exports and bytes.
+exports=$multiarch_sdk/$multiarch/cmake/liblql
+cp "$exports/liblqlTargets-release.cmake" "$exports/liblqlTargets-obsolete.cmake"
+touch "$multiarch_sdk/unrelated"
+if sh scripts/install_lua_sdk.sh "$work/multiarch-build" "$multiarch_sdk" \
+  >"$work/refresh.log" 2>&1; then
+  fail 'refresh accepted an SDK prefix with unrelated payloads'
+fi
+grep -Fq 'unexpected entry in installation prefix' "$work/refresh.log" || {
+  cat "$work/refresh.log"; fail 'refresh failed before validating payload ownership';
+}
+[[ -f "$multiarch_sdk/unrelated" && -f "$exports/liblqlTargets-obsolete.cmake" ]] ||
+  fail 'a rejected SDK refresh changed the prefix'
+sh scripts/remove_path.sh "$multiarch_sdk/unrelated"
+cmake -S "$root" -B "$work/multiarch-build" -DLQL_BUILD_STATIC=OFF \
+  >"$work/refresh.log" 2>&1 &&
+cmake --build "$work/multiarch-build" >>"$work/refresh.log" 2>&1 &&
+sh scripts/install_lua_sdk.sh "$work/multiarch-build" "$multiarch_sdk" \
+  >>"$work/refresh.log" 2>&1 &&
+cmake -S "$root" -B "$work/runner" -DLQL_LUA_SDK_PREFIX="$multiarch_sdk" \
+  >>"$work/refresh.log" 2>&1 || { cat "$work/refresh.log"; fail 'shared-only SDK refresh failed'; }
+[[ ! -e "$exports/liblqlTargets-obsolete.cmake" && ! -e "$multiarch_sdk/$multiarch/liblql.a" ]] ||
+  fail 'shared-only refresh retained static payloads'
 printf '%s\n' 'Lua SDK prefix: alternate runner, matching reuse, mismatch, missing prefix and rooted discovery passed'

@@ -168,7 +168,7 @@ build-release: deps-debug
 	@cmake --build --preset release
 
 build-debug-lua: build-release
-	@sh scripts/install_lua_sdk.sh build/lua-sdk
+	@sh scripts/install_lua_sdk.sh build/release build/lua-sdk
 	@cmake --preset debug-lua
 	@cmake --build --preset debug-lua --target lql_lua_core lql_lua_runner lql_lua_fault_test
 	@scripts/check_lua_symbols.sh build/debug-lua/lua/lql/core.so build/debug-lua

@@ -43,7 +43,7 @@ fi
 # caller-selected SDK prefix needs a separate install of those same bytes.
 sh "$root/scripts/remove_path.sh" "$tree" "$rockspec_dir" "$source_dir"
 if [ "$(realpath -m -- "$sdk_prefix")" != "$root/build/lua-sdk" ]; then
-  sh "$root/scripts/install_lua_sdk.sh" "$sdk_prefix"
+  sh "$root/scripts/install_lua_sdk.sh" "$root/build/release" "$sdk_prefix"
 fi
 
 if [ ! -f "$version_header" ]; then
