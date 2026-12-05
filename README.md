@@ -285,8 +285,9 @@ it intentionally never exports `LD_LIBRARY_PATH`.
 
 `LQL_LUA_SDK_PREFIX` may select another owned SDK installation under this
 checkout's generated directories. CMake discovers the shared SDK there in
-Config mode, using the current source version as its minimum. Direct CMake
-builds can pass a prepared target SDK in `CMAKE_PREFIX_PATH` with
+Config mode with a compatibility floor of `0.4.1`. Untagged `0.0.0` builds
+also accept the matching unversioned development SDK. Direct CMake builds
+can pass a prepared target SDK in `CMAKE_PREFIX_PATH` with
 `LQL_LUA_SDK_PREFIX` unset. Both paths support standard and native multiarch
 SDK layouts. Use a separate prefix for each SDK installation so its headers,
 libraries, and package metadata share one identity.

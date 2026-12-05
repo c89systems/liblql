@@ -11,12 +11,16 @@ cd "$root"
 # the prepared default runner or build a runner for the alternate installation.
 for selected in alternate-one alternate-two default; do
   if [[ "$selected" == default ]]; then sdk=$root/build/lua-sdk; else sdk=$work/$selected; fi
+  config=$sdk/lib/cmake/liblql/liblqlConfig.cmake
+  mkdir -p "$(dirname -- "$config")"
+  ln -sf "$root/build/release/liblqlConfig.cmake" "$config"
   env -u LQL_LUA_RUNNER LQL_LUA_SDK_PREFIX="$sdk" \
     LQL_LUAROCKS_TREE="$work/rock" LQL_LUA_RUNNER_BUILD_DIR="$work/runner" \
     make --no-print-directory lua-rock >"$work/$selected.log" 2>&1 || {
       cat "$work/$selected.log"; fail "$selected SDK failed";
     }
   grep -Fx 'lua-rock: installed rock smoke passed' "$work/$selected.log"
+  [[ -f "$config" && ! -L "$config" ]] || fail "$selected SDK retained a build-tree link"
   if [[ "$selected" != default ]]; then
     [[ -x "$work/runner/lql_lua_runner" ]] || fail 'alternate SDK runner was not built'
     env LQL_LUA_SDK_PREFIX="$sdk" LQL_LUAROCKS_TREE="$work/rock" \
@@ -49,17 +53,22 @@ for source in cmake environment; do
 done
 
 multiarch=lib/x86_64-linux-gnu
-cmake -S "$root" -B "$work/multiarch-build" -G Ninja \
-  -DCMAKE_TOOLCHAIN_FILE="$root/cmake/cpkt-toolchain.cmake" -DLQL_TARGET_ID=x86_64-linux-gnu \
-  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR="$multiarch" \
-  -DBUILD_TESTING=OFF -DLQL_BUILD_BINARY=OFF -DLQL_BUILD_DIRECT_PROBE=OFF \
-  >"$work/multiarch.log" 2>&1 &&
-cmake --build "$work/multiarch-build" >>"$work/multiarch.log" 2>&1 &&
-CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install "$work/multiarch-build" \
-  --prefix "$work/multiarch-sdk" >>"$work/multiarch.log" 2>&1 || {
-  cat "$work/multiarch.log"; fail 'multiarch SDK installation failed';
+install_versioned_sdk() {
+  local version=$1 prefix=$2
+  cmake -S "$root" -B "$work/multiarch-build" -G Ninja \
+    -DCMAKE_TOOLCHAIN_FILE="$root/cmake/cpkt-toolchain.cmake" -DLQL_TARGET_ID=x86_64-linux-gnu \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR="$multiarch" \
+    -DLQL_VERSION_OVERRIDE="$version" \
+    -DBUILD_TESTING=OFF -DLQL_BUILD_BINARY=OFF -DLQL_BUILD_DIRECT_PROBE=OFF \
+    >"$work/multiarch.log" 2>&1 &&
+  cmake --build "$work/multiarch-build" >>"$work/multiarch.log" 2>&1 &&
+  CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install "$work/multiarch-build" \
+    --prefix "$prefix" >>"$work/multiarch.log" 2>&1 || {
+    cat "$work/multiarch.log"; fail "multiarch SDK installation failed for $version";
+  }
 }
 multiarch_sdk=$work/multiarch-sdk
+install_versioned_sdk 0.4.1 "$multiarch_sdk"
 for source in explicit cmake environment; do
   prefix_args=(-DCMAKE_PREFIX_PATH= -DLQL_LUA_SDK_PREFIX=)
   prefix_env=
@@ -77,6 +86,17 @@ for source in explicit cmake environment; do
 done
 cmake --build "$work/runner" --target lql_lua_runner >>"$work/multiarch.log" 2>&1 || {
   cat "$work/multiarch.log"; fail 'multiarch SDK runner link failed';
+}
+install_versioned_sdk 0.4.2 "$work/newer-sdk"
+cmake -S "$root" -B "$work/runner" -DLQL_LUA_SDK_PREFIX="$work/newer-sdk" \
+  >"$work/newer.log" 2>&1 || { cat "$work/newer.log"; fail 'compatible newer SDK rejected'; }
+install_versioned_sdk 0.4.0 "$work/older-sdk"
+if cmake -S "$root" -B "$work/runner" -DLQL_LUA_SDK_PREFIX="$work/older-sdk" \
+  >"$work/older.log" 2>&1; then
+  fail 'accepted SDK below compatibility floor'
+fi
+grep -Fq 'requested version "0.4.1"' "$work/older.log" || {
+  cat "$work/older.log"; fail 'older SDK failure did not come from the compatibility check';
 }
 
 mkdir "$work/empty"

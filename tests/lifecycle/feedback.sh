@@ -23,7 +23,7 @@ esac
 printf '%s %s\n' "$name" "$*" >>"$TRACE"
 if [ "${FAIL_STEP:-}" = "$name" ]; then exit 63; fi
 STEP
-for script in check_owned_path.sh build.sh deps.sh check_lua_symbols.sh \
+for script in check_owned_path.sh build.sh deps.sh check_lua_symbols.sh install_lua_sdk.sh \
   check_lifecycle_version_contract.sh \
   check_development_runtime.sh check_valgrind.sh check_direct_parity_smoke.sh \
   check_direct_perf_gate.sh check_direct_parity_matrix.sh package.sh \
@@ -69,7 +69,7 @@ for step in package.sh package-verify.sh; do
   [[ $(count "$step") == 0 ]] || fail "prerelease duplicated binary proof: $step"
 done
 [[ $(grep -Fc 'cmake --preset release' "$TRACE") == 1 ]] || fail 'release build configured twice'
-[[ $(grep -Fc 'cmake --install build/release --prefix build/lua-sdk' "$TRACE") == 1 ]] || fail 'Lua SDK installed twice'
+once install_lua_sdk.sh
 [[ $(count go) == 2 ]] || fail 'benchmark tools were rebuilt per parity gate'
 [[ $(count ctest) == 3 ]] || fail 'native Debug and musl Debug/Release coverage changed'
 grep -F 'ctest --preset debug ' "$TRACE" >/dev/null || fail 'native debug tests omitted'

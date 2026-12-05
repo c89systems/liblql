@@ -42,7 +42,9 @@ fi
 # Make prepares the SDK and runner once for all dependent checks. Only a
 # caller-selected SDK prefix needs a separate install of those same bytes.
 sh "$root/scripts/remove_path.sh" "$tree" "$rockspec_dir" "$source_dir"
-CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install "$root/build/release" --prefix "$sdk_prefix"
+if [ "$(realpath -m -- "$sdk_prefix")" != "$root/build/lua-sdk" ]; then
+  sh "$root/scripts/install_lua_sdk.sh" "$sdk_prefix"
+fi
 
 if [ ! -f "$version_header" ]; then
   printf 'lua-rock: missing generated version header: %s\n' "$version_header" >&2
