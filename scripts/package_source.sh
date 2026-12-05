@@ -13,10 +13,6 @@ sh "$root/scripts/check_owned_path.sh" "$build_dir"
 version_build=build/package-source-version
 version_header=$version_build/generated/include/lql/version.h
 
-remove_path() {
-  sh "$root/scripts/remove_path.sh" "$@"
-}
-
 remove_matching_files() {
   for path in "$@"; do
     if [ -e "$path" ]; then
@@ -25,7 +21,7 @@ remove_matching_files() {
   done
 }
 
-remove_path "$version_build"
+lql_reset_package_workspace "$version_build"
 cmake -DLQL_VERSION_HEADER="$version_header" \
   -P cmake/PrintLqlVersion.cmake >/dev/null
 
@@ -66,7 +62,7 @@ elif [ ! -f VERSION ] || [ ! -f RELEASE_MANIFEST ]; then
   exit 1
 fi
 
-remove_path "$stage"
+lql_reset_package_workspace "$stage"
 mkdir -p "$stage" "$dist_dir" "$build_dir"
 if [ "$checksum_mode" != "append" ]; then
   remove_matching_files "$dist_dir"/$project-*.tar.gz \

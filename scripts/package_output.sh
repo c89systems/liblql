@@ -9,9 +9,18 @@ lql_package_output() {
   binary_output=${LQL_BINARY_PACKAGE_DIR:-build/package-binary}
   binary_dir=$(realpath -m -- "$binary_output")
   package_stage=build/package
+  release_stage=$(realpath -m -- "$package_stage")
   checksum_suffix=CHECKSUMS
   if lql_paths_overlap "$binary_dir" "$release_dir"; then
     printf 'binary rehearsal: %s overlaps release output %s\n' "$binary_output" "$dist_dir" >&2
+    return 1
+  fi
+  if lql_paths_overlap "$binary_dir" "$release_stage"; then
+    printf 'binary rehearsal: %s overlaps release staging %s\n' "$binary_output" "$release_stage" >&2
+    return 1
+  fi
+  if lql_paths_overlap "$release_dir" "$release_stage"; then
+    printf 'package: release output %s overlaps staging %s\n' "$dist_dir" "$release_stage" >&2
     return 1
   fi
   case "$1" in
@@ -50,6 +59,20 @@ lql_paths_overlap() {
   case "$2/" in "$1/"*) return 0 ;; esac
   return 1
 }
+
+lql_reset_package_workspace() (
+  workspace=$(realpath -m -- "$1")
+  sh "$root/scripts/check_owned_path.sh" "$workspace" || exit 1
+  if [ -d "$workspace" ]; then
+    existing_manifest=$(find "$workspace" \
+      \( -name 'liblql-*-CHECKSUMS' -o -name 'liblql-*-BINARY-SHA256' \) -print -quit) || exit 1
+    if [ -n "$existing_manifest" ]; then
+      printf 'package: workspace contains a package manifest: %s\n' "$existing_manifest" >&2
+      exit 1
+    fi
+  fi
+  sh "$root/scripts/remove_path.sh" "$1"
+)
 
 lql_binary_owns() {
   [ -n "$binary_manifest" ] &&

@@ -13,7 +13,7 @@ sh "$root/scripts/check_owned_path.sh" "$build_dir"
 version_build=build/package-lua-version
 version_header=$version_build/generated/include/lql/version.h
 
-sh scripts/remove_path.sh "$version_build"
+lql_reset_package_workspace "$version_build"
 cmake -DLQL_VERSION_HEADER="$version_header" \
   -P cmake/PrintLqlVersion.cmake >/dev/null
 
@@ -34,7 +34,8 @@ rockspec=$dist_dir/$project-$version-1.rockspec
 src_rock=$dist_dir/$project-$version-1.src.rock
 checksums=$dist_dir/$project-$version-CHECKSUMS
 
-sh scripts/remove_path.sh "$stage" "$build_dir/rockpack"
+lql_reset_package_workspace "$stage"
+lql_reset_package_workspace "$build_dir/rockpack"
 mkdir -p "$dist_dir"
 if [ "$checksum_mode" != "append" ]; then
   sh scripts/remove_path.sh "$dist_dir"/$project-*.tar.gz \

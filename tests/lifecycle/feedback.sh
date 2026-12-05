@@ -120,7 +120,7 @@ grep -Fx 'package.sh x86_64-linux-gnu binary sdk-and-cli' "$TRACE" >/dev/null ||
 [[ $(count run_linux_release_matrix.sh) == 0 ]] || fail 'binary rehearsal produced a matrix'
 mkdir "$checkout/dist"
 ln -s ../dist "$checkout/build/release-link"
-for paths in 'dist dist' 'dist build/release-link' \
+for paths in 'dist dist' 'dist build/release-link' 'dist build/package/rehearsal' \
   'build/rehearsal build/rehearsal' 'build/rehearsal build/rehearsal/child' \
   'build/rehearsal/child build/rehearsal'; do
   read -r release_output rehearsal_output <<<"$paths"
@@ -179,6 +179,14 @@ done
   (cd build/rehearsal && sha256sum -c "${checksums##*/}") >/dev/null
   printf 'release artifact\n' >"dist/$sdk"
   (cd dist && sha256sum "$sdk" >liblql-0.4.1-CHECKSUMS)
+  mkdir -p build/rehearsal/verify/previous-release
+  cp "dist/$sdk" dist/liblql-0.4.1-CHECKSUMS build/rehearsal/verify/previous-release/
+  if sh scripts/package_verify.sh binary >"$work/overlap.log" 2>&1; then
+    fail 'verified a rehearsal over previous release output'
+  fi
+  grep -Fq 'workspace contains a package manifest' "$work/overlap.log" ||
+    fail 'missing binary workspace manifest diagnostic'
+  (cd build/rehearsal/verify/previous-release && sha256sum -c liblql-0.4.1-CHECKSUMS) >/dev/null
   LQL_PACKAGE_VERIFY_DIR=build/rehearsal sh scripts/package_verify.sh checksums
   for verification_workspace in build/rehearsal build/rehearsal-link build dist; do
     if LQL_PACKAGE_VERIFY_DIR="$verification_workspace" sh scripts/package_verify.sh all \

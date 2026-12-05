@@ -25,15 +25,6 @@ else
       printf 'package verify: workspace overlaps package output: %s\n' "$work" >&2
       exit 1
     fi
-    sh scripts/check_owned_path.sh "$work"
-    if [ -d "$work" ]; then
-      package_manifest=$(find "$work" \
-        \( -name 'liblql-*-CHECKSUMS' -o -name 'liblql-*-BINARY-SHA256' \) -print -quit)
-      if [ -n "$package_manifest" ]; then
-        printf 'package verify: workspace contains a package manifest: %s\n' "$package_manifest" >&2
-        exit 1
-      fi
-    fi
   fi
 fi
 
@@ -117,7 +108,7 @@ if [ "$target_arg" = checksums ]; then
   exit 0
 fi
 
-sh scripts/remove_path.sh "$work"
+lql_reset_package_workspace "$work"
 mkdir -p "$work/extract"
 
 verify_privacy() {

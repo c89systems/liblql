@@ -60,7 +60,7 @@ stage=$package_stage/$root_name
 archive=$dist_dir/$root_name.tar.gz
 checksums=$dist_dir/$project-$version-$checksum_suffix
 
-sh scripts/remove_path.sh "$stage"
+lql_reset_package_workspace "$stage"
 mkdir -p "$dist_dir" "$(dirname "$stage")"
 if [ "$checksum_suffix" = BINARY-SHA256 ]; then
   lql_reset_binary_inventory
@@ -81,7 +81,7 @@ if [ "$products" = sdk-and-cli ]; then
   root_name=clql-$version-$target
   stage=$package_stage/$root_name
   archive=$dist_dir/$root_name.tar.gz
-  sh scripts/remove_path.sh "$stage"
+  lql_reset_package_workspace "$stage"
   DESTDIR= cmake --install "$build_dir" --prefix "$stage" --component clql
   lql_write_package "$archive" "$checksums" "$root_name" append
   printf 'package: wrote %s and %s\n' "$archive" "$checksums"
