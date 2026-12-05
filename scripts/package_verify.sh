@@ -20,8 +20,9 @@ else
   fi
   work=${LQL_PACKAGE_VERIFY_DIR:-$default_work}
   if [ "$target_arg" != checksums ]; then
-    work=$(realpath -m -- "$work")
-    if lql_paths_overlap "$work" "$release_dir" || lql_paths_overlap "$work" "$binary_dir"; then
+    physical_work=$(realpath -m -- "$work")
+    if lql_paths_overlap "$physical_work" "$release_dir" ||
+       lql_paths_overlap "$physical_work" "$binary_dir"; then
       printf 'package verify: workspace overlaps package output: %s\n' "$work" >&2
       exit 1
     fi
@@ -109,6 +110,7 @@ if [ "$target_arg" = checksums ]; then
 fi
 
 lql_reset_package_workspace "$work"
+work=$(realpath -m -- "$work")
 mkdir -p "$work/extract"
 
 verify_privacy() {

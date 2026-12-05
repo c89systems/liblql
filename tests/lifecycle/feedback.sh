@@ -133,6 +133,7 @@ for paths in 'dist dist' 'dist build/release-link' 'dist build/package/rehearsal
   grep -F 'binary rehearsal:' "$work/make.log" >/dev/null || fail 'missing overlap diagnostic'
   [[ $(count package.sh) == 0 ]] || fail 'staged packages before rejecting overlap'
 done
+cp "$root/scripts/check_owned_path.sh" "$checkout/scripts/"
 (
   cd "$checkout"
   root=$checkout
@@ -188,6 +189,18 @@ done
     fail 'missing binary workspace manifest diagnostic'
   (cd build/rehearsal/verify/previous-release && sha256sum -c liblql-0.4.1-CHECKSUMS) >/dev/null
   LQL_PACKAGE_VERIFY_DIR=build/rehearsal sh scripts/package_verify.sh checksums
+  mkdir build/other-workspace
+  printf 'preserve this workspace\n' >build/other-workspace/keep
+  ln -s other-workspace build/verification-link
+  for verification_workspace in build/verification-link build/verification-link/nested; do
+    if LQL_PACKAGE_VERIFY_DIR="$verification_workspace" sh scripts/package_verify.sh all \
+      >"$work/overlap.log" 2>&1; then
+      fail "verified packages through a workspace alias: $verification_workspace"
+    fi
+    grep -Fq 'symlinked workspace' "$work/overlap.log" || fail 'missing symlink diagnostic'
+  done
+  grep -Fx 'preserve this workspace' build/other-workspace/keep >/dev/null
+  [[ ! -e build/other-workspace/nested ]] || fail 'verified from a redirected parent directory'
   for verification_workspace in build/rehearsal build/rehearsal-link build dist; do
     if LQL_PACKAGE_VERIFY_DIR="$verification_workspace" sh scripts/package_verify.sh all \
       >"$work/overlap.log" 2>&1; then

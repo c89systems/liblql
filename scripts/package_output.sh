@@ -62,7 +62,7 @@ lql_paths_overlap() {
 
 lql_reset_package_workspace() (
   workspace=$(realpath -m -- "$1")
-  sh "$root/scripts/check_owned_path.sh" "$workspace" || exit 1
+  sh "$root/scripts/check_owned_path.sh" --no-symlinks "$1" || exit 1
   if [ -d "$workspace" ]; then
     existing_manifest=$(find "$workspace" \
       \( -name 'liblql-*-CHECKSUMS' -o -name 'liblql-*-BINARY-SHA256' \) -print -quit) || exit 1

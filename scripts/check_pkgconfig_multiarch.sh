@@ -31,7 +31,7 @@ if [ "$toolchain_override" != "1" ] && \
   exit 1
 fi
 
-sh "$root/scripts/check_owned_path.sh" "$build_root"
+sh "$root/scripts/check_owned_path.sh" --no-symlinks "$build_root"
 build_root=$(realpath -m -- "$build_root")
 
 normalize_path() {
@@ -46,12 +46,7 @@ check_case() {
   destdir=${5:-}
   build_dir=$build_root/$name/build
   consumer_dir=$build_root/$name/consumer
-  for case_dir in "$build_dir" "$consumer_dir"; do
-    if [ "$(realpath -m -- "$case_dir")" != "$case_dir" ]; then
-      printf 'pkg-config multiarch: %s must be a local case directory\n' "$case_dir" >&2
-      exit 1
-    fi
-  done
+  sh "$root/scripts/check_owned_path.sh" --no-symlinks "$build_dir" "$consumer_dir"
   mkdir -p "$consumer_dir"
 
   if [ -f "$build_dir/CMakeCache.txt" ]; then

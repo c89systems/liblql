@@ -83,9 +83,16 @@ if [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]]; then
       sh scripts/check_pkgconfig_multiarch.sh >"$work/multiarch.log" 2>&1; then
       fail "multiarch accepted a symlinked $case_path directory"
     fi
-    grep -Fq 'must be a local case directory' "$work/multiarch.log" ||
+    grep -Fq 'symlinked workspace' "$work/multiarch.log" ||
       fail "missing diagnostic for symlinked multiarch $case_path"
   done
+  ln -s "$work/other-case" "$work/multiarch-alias"
+  if env -u LIBLQL_TOOLCHAIN_OVERRIDE LQL_PKGCONFIG_MULTIARCH_BUILD_DIR="$work/multiarch-alias" \
+    sh scripts/check_pkgconfig_multiarch.sh >"$work/multiarch.log" 2>&1; then
+    fail 'multiarch accepted a symlinked fixture root'
+  fi
+  grep -Fq 'symlinked workspace' "$work/multiarch.log" ||
+    fail 'missing diagnostic for symlinked multiarch fixture root'
   [[ -z $(ls -A "$work/other-case") ]] || fail 'multiarch wrote outside the selected case'
 
   fixture_build=$root/build/lifecycle-check/lowercase-debug
