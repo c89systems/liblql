@@ -25,12 +25,15 @@ else
       printf 'package verify: workspace overlaps package output: %s\n' "$work" >&2
       exit 1
     fi
-    for package_manifest in "$work"/liblql-*-CHECKSUMS "$work"/liblql-*-BINARY-SHA256; do
-      if [ -e "$package_manifest" ] || [ -L "$package_manifest" ]; then
+    sh scripts/check_owned_path.sh "$work"
+    if [ -d "$work" ]; then
+      package_manifest=$(find "$work" \
+        \( -name 'liblql-*-CHECKSUMS' -o -name 'liblql-*-BINARY-SHA256' \) -print -quit)
+      if [ -n "$package_manifest" ]; then
         printf 'package verify: workspace contains a package manifest: %s\n' "$package_manifest" >&2
         exit 1
       fi
-    done
+    fi
   fi
 fi
 

@@ -37,6 +37,18 @@ for tool in cmake ctest go; do
   chmod +x "$checkout/bin/$tool"
 done
 export PATH="$checkout/bin:$PATH"
+cat >"$checkout/scripts/check_release_commit.sh" <<'RELEASE'
+#!/bin/sh
+test -d "$TMPDIR" || exit 63
+printf 'signature preflight has temporary storage\n'
+exit 64
+RELEASE
+if make --no-print-directory -C "$checkout" release >"$work/release.log" 2>&1; then
+  fail 'release continued after refusing the commit'
+fi
+grep -Fx 'signature preflight has temporary storage' "$work/release.log" >/dev/null ||
+  fail 'release preflight lacked temporary storage in a fresh checkout'
+
 gates='ctest-contract test test-release musl-stack-check development-runtime-check valgrind sdk-parity-gate direct-perf-gate package-verify'
 run_graph() {
   : >"$TRACE"
@@ -181,6 +193,14 @@ done
   fi
   grep -Fq 'workspace contains a package manifest' "$work/overlap.log" || fail 'missing workspace manifest diagnostic'
   (cd build/rehearsal && sha256sum -c "${checksums##*/}") >/dev/null
+  mkdir build/previous
+  mv build/rehearsal build/previous/
+  if LQL_PACKAGE_VERIFY_DIR=build/previous LQL_BINARY_PACKAGE_DIR=build/another \
+    sh scripts/package_verify.sh all >"$work/overlap.log" 2>&1; then
+    fail 'verified packages over a previous nested rehearsal'
+  fi
+  grep -Fq 'workspace contains a package manifest' "$work/overlap.log" || fail 'missing nested manifest diagnostic'
+  (cd build/previous/rehearsal && sha256sum -c "${checksums##*/}") >/dev/null
 )
 
 # Keep every heap scenario, the reused pass, and the eight-repeat sentinel.

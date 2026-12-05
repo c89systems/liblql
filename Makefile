@@ -12,7 +12,7 @@ export TMPDIR := $(CURDIR)/build/tmp
 # Multiple public operations share mutable build/install trees.
 .NOTPARALLEL:
 
-$(filter-out help clean clean-dist print-test-all-gates print-release-version release-upload-list lua-env release release-pipeline prerelease prerelease-hardening,$(LQL_OPERATIONS)): | lifecycle-workspace
+$(filter-out help clean clean-dist print-test-all-gates print-release-version release-upload-list lua-env release-pipeline prerelease prerelease-hardening,$(LQL_OPERATIONS)): | lifecycle-workspace
 
 lifecycle-workspace:
 	@sh scripts/check_owned_path.sh '$(CURDIR)/build' '$(CURDIR)/dist' '$(CURDIR)/.cache'
