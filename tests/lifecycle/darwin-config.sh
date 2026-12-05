@@ -7,7 +7,7 @@ trap 'sh "$root/scripts/remove_path.sh" "$work"' EXIT
 fixture=$work/checkout
 mkdir -p "$fixture/cmake" "$fixture/scripts" "$work/bin"
 cp "$root/CMakePresets.json" "$fixture/"
-cp "$root/scripts/"{package.sh,package_clql.sh,remove_path.sh} "$fixture/scripts/"
+cp "$root/scripts/"{package.sh,package_clql.sh,package_output.sh,remove_path.sh} "$fixture/scripts/"
 : >"$fixture/cmake/cpkt-toolchain.cmake"
 printf fixture >"$fixture/LICENSE"
 printf fixture >"$fixture/README.md"

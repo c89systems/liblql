@@ -6,19 +6,22 @@ mkdir -p "$root/build/tmp"
 cd "$root"
 
 project=liblql
-dist_dir=${LQL_DIST_DIR:-dist}
-sh "$root/scripts/check_owned_path.sh" "$dist_dir"
 target_arg=${1:-all}
-default_work=build/package-verify
-if [ "$target_arg" = qemu ]; then
-  default_work=build/package-qemu-smoke
-elif [ "$target_arg" = binary ]; then
-  default_work=build/package-binary-verify
+. scripts/package_output.sh
+if [ "$target_arg" = binary ]; then
+  lql_package_output binary
+  work=$dist_dir/verify
+else
+  lql_package_output release
+  default_work=build/package-verify
+  if [ "$target_arg" = qemu ]; then
+    default_work=build/package-qemu-smoke
+  fi
+  work=${LQL_PACKAGE_VERIFY_DIR:-$default_work}
 fi
-work=${LQL_PACKAGE_VERIFY_DIR:-$default_work}
 
 find_manifest() {
-  manifests=$(find "$dist_dir" -maxdepth 1 -name "$project-*-CHECKSUMS" -type f | sort)
+  manifests=$(find "$dist_dir" -maxdepth 1 -name "$project-*-$checksum_suffix" -type f | sort)
   count=$(printf '%s\n' "$manifests" | sed '/^$/d' | wc -l | tr -d ' ')
   if [ "$count" != 1 ]; then
     printf 'package verify: expected exactly one checksum manifest, found %s\n' "$count" >&2
@@ -29,7 +32,7 @@ find_manifest() {
 }
 
 manifest=$(find_manifest)
-version=$(basename "$manifest" | sed "s/^$project-//;s/-CHECKSUMS\$//")
+version=$(basename "$manifest" | sed "s/^$project-//;s/-$checksum_suffix\$//")
 repo=$(pwd -P)
 user_home=${HOME:-}
 if [ -n "${CPKT_DEPENDENCY_CACHE:-}" ]; then
@@ -76,18 +79,20 @@ if [ "$listed" != "$release_artifacts" ]; then
   printf 'listed:\n%s\nartifacts:\n%s\n' "$listed" "$release_artifacts" >&2
   exit 1
 fi
-expected_uploads=$(mktemp "$root/build/tmp/liblql-release-uploads.XXXXXX")
-actual_uploads=$(mktemp "$root/build/tmp/liblql-release-uploads.XXXXXX")
-trap 'rm -f "$expected_uploads" "$actual_uploads"' EXIT HUP INT TERM
-{
-  printf '%s\n' "$manifest"
-  printf '%s\n' "$listed" | sed "s#^#$dist_dir/#"
-} | sort >"$expected_uploads"
-sh scripts/print_release_uploads.sh | sort >"$actual_uploads"
-if ! cmp -s "$expected_uploads" "$actual_uploads"; then
-  printf 'package verify: release upload list must include checksum manifest and listed artifacts only\n' >&2
-  diff -u "$expected_uploads" "$actual_uploads" >&2 || true
-  exit 1
+if [ "$target_arg" != binary ]; then
+  expected_uploads=$(mktemp "$root/build/tmp/liblql-release-uploads.XXXXXX")
+  actual_uploads=$(mktemp "$root/build/tmp/liblql-release-uploads.XXXXXX")
+  trap 'rm -f "$expected_uploads" "$actual_uploads"' EXIT HUP INT TERM
+  {
+    printf '%s\n' "$manifest"
+    printf '%s\n' "$listed" | sed "s#^#$dist_dir/#"
+  } | sort >"$expected_uploads"
+  sh scripts/print_release_uploads.sh | sort >"$actual_uploads"
+  if ! cmp -s "$expected_uploads" "$actual_uploads"; then
+    printf 'package verify: release upload list must include checksum manifest and listed artifacts only\n' >&2
+    diff -u "$expected_uploads" "$actual_uploads" >&2 || true
+    exit 1
+  fi
 fi
 
 sh scripts/remove_path.sh "$work"
@@ -507,6 +512,7 @@ verify_source_archive() {
     scripts/check_dependency_cache_privacy_regression.sh \
     scripts/package-verify.sh \
     scripts/package_clql.sh \
+    scripts/package_output.sh \
     scripts/package_lua.sh \
     scripts/package_source.sh \
     scripts/render_release_rockspec.sh \

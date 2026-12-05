@@ -1,7 +1,7 @@
 LQL_OPERATIONS := help deps deps-debug deps-release deps-cross toolchain-check toolchain-policy-check development-runtime-check dependency-cache-check dependency-cache-privacy-regression tar-portability-check lifecycle-check lifecycle-version-contract ctest-contract target-tool-check build build-debug build-release build-debug-lua test test-debug mutation-literal-parity shared-only-smoke cross-build cross-test lua-test lua-rock lua-rock-toolchain-override-check lua-cli-smoke lua-cli-clql-parity lua-cli-parity lua-env release-lua-artifacts lua-artifact-smoke lua-artifact-privacy-regression valgrind fuzz-smoke fuzz install-smoke clql-smoke clql-selector-parity clql-mutation-parity package package-clql package-source package-source-smoke source-manifest-exactness package-checksums package-verify release-upload-list verify-release-archives verify-release-privacy release-matrix release-pipeline prerelease prerelease-hardening prerelease-live release print-release-version test-all print-test-all-gates test-all-timed test-all-gates selector-ast-contract sdk-parity-contract direct-reset direct-no-lonejson direct-probe direct-bench direct-callback-whitespace direct-live-heap sdk-parity-gate direct-parity-matrix direct-perf-gate direct-profile-hotspots bench-gate perf-gate finalize-slice format clean clean-dist
 
 LQL_BUILD_JOBS ?= 8
-LQL_BINARY_PACKAGE_DIR := $(or $(LQL_DIST_DIR),build/package-binary)
+LQL_BINARY_PACKAGE_DIR ?= build/package-binary
 LQL_OPERATIONS += reference-lql reference-benchmarks cli-parity-driver cli-parity-contract format-check thread-stack-check package-qemu-smoke
 .DEFAULT_GOAL := help
 .PHONY: $(LQL_OPERATIONS) lifecycle-workspace
@@ -210,7 +210,7 @@ cli-parity-driver:
 	@cmake --build build/cli-parity
 
 cli-parity-contract: cli-parity-driver
-	@ctest --test-dir build/cli-parity -R '^cli.EmptySelection$$' --stop-on-failure --output-on-failure --no-tests=error
+	@ctest --test-dir build/cli-parity -R '^cli\.(EmptySelection|LuaChildEnvironment)$$' --stop-on-failure --output-on-failure --no-tests=error
 
 reference-lql:
 	@cd reference/go-benchmark && go build -o ../../build/reference-lql pkt.systems/lql/cmd/lql
@@ -259,10 +259,10 @@ clql-mutation-parity: build-release reference-lql cli-parity-driver
 	@ctest --test-dir build/cli-parity -R '^cli.Mutation$$' --stop-on-failure --output-on-failure --no-tests=error
 
 package:
-	@LQL_DIST_DIR="$(LQL_BINARY_PACKAGE_DIR)" sh scripts/package.sh x86_64-linux-gnu
+	@LQL_BINARY_PACKAGE_DIR="$(LQL_BINARY_PACKAGE_DIR)" sh scripts/package.sh x86_64-linux-gnu binary
 
 package-clql: package
-	@LQL_DIST_DIR="$(LQL_BINARY_PACKAGE_DIR)" sh scripts/package_clql.sh x86_64-linux-gnu
+	@LQL_BINARY_PACKAGE_DIR="$(LQL_BINARY_PACKAGE_DIR)" sh scripts/package_clql.sh x86_64-linux-gnu binary
 
 package-source:
 	@sh scripts/stage_release_sources.sh
@@ -277,7 +277,7 @@ package-checksums:
 	@sh scripts/package-verify.sh checksums
 
 package-verify: package-clql
-	@LQL_DIST_DIR="$(LQL_BINARY_PACKAGE_DIR)" sh scripts/package-verify.sh binary
+	@LQL_BINARY_PACKAGE_DIR="$(LQL_BINARY_PACKAGE_DIR)" sh scripts/package-verify.sh binary
 
 package-qemu-smoke:
 	@sh scripts/package-verify.sh qemu

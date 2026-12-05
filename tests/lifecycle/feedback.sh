@@ -12,6 +12,14 @@ fail() { printf 'feedback contract: %s\n' "$*" >&2; exit 1; }
 cat >"$work/step" <<'STEP'
 #!/bin/sh
 name=${0##*/}
+case "$name" in
+  package.sh|package_clql.sh|package-verify.sh)
+    root=$(pwd -P)
+    . scripts/package_output.sh
+    lql_package_output binary || exit $?
+    printf 'package-output %s %s\n' "$dist_dir" "$checksum_suffix" >>"$TRACE"
+    ;;
+esac
 printf '%s %s\n' "$name" "$*" >>"$TRACE"
 if [ "${FAIL_STEP:-}" = "$name" ]; then exit 63; fi
 STEP
@@ -23,7 +31,7 @@ for script in check_owned_path.sh build.sh deps.sh check_lua_symbols.sh \
   cp "$work/step" "$checkout/scripts/$script"
   chmod +x "$checkout/scripts/$script"
 done
-cp "$root/scripts/check_thread_stack.sh" "$checkout/scripts/"
+cp "$root/scripts/"{check_thread_stack.sh,package_output.sh} "$checkout/scripts/"
 for tool in cmake ctest go; do
   cp "$work/step" "$checkout/bin/$tool"
   chmod +x "$checkout/bin/$tool"
@@ -71,14 +79,32 @@ for step in check_direct_parity_smoke.sh check_direct_parity_matrix.sh; do
 done
 unset FAIL_STEP
 : >"$TRACE"
-make --no-print-directory -C "$checkout" package-verify >"$work/make.log" 2>&1 || {
+make --no-print-directory -C "$checkout" package-verify \
+  LQL_DIST_DIR=dist LQL_BINARY_PACKAGE_DIR=build/rehearsal >"$work/make.log" 2>&1 || {
   cat "$work/make.log"; fail 'binary rehearsal failed';
 }
 for step in package.sh package_clql.sh package-verify.sh; do
   once "$step"
 done
 grep -Fx 'package-verify.sh binary' "$TRACE" >/dev/null || fail 'missing binary manifest scope'
+[[ $(grep -Fxc 'package-output build/rehearsal BINARY-SHA256' "$TRACE") == 3 ]] ||
+  fail 'binary steps did not share the isolated output and manifest'
 [[ $(count run_linux_release_matrix.sh) == 0 ]] || fail 'binary rehearsal produced a matrix'
+mkdir "$checkout/dist"
+ln -s ../dist "$checkout/build/release-link"
+for paths in 'dist dist' 'dist build/release-link' \
+  'build/rehearsal build/rehearsal' 'build/rehearsal build/rehearsal/child' \
+  'build/rehearsal/child build/rehearsal'; do
+  read -r release_output rehearsal_output <<<"$paths"
+  : >"$TRACE"
+  if make --no-print-directory -C "$checkout" package-verify \
+    LQL_DIST_DIR="$release_output" LQL_BINARY_PACKAGE_DIR="$rehearsal_output" \
+    >"$work/make.log" 2>&1; then
+    fail "accepted overlapping package outputs: $paths"
+  fi
+  grep -F 'binary rehearsal:' "$work/make.log" >/dev/null || fail 'missing overlap diagnostic'
+  [[ $(count package.sh) == 0 ]] || fail 'staged packages before rejecting overlap'
+done
 
 # Keep every heap scenario, the reused pass, and the eight-repeat sentinel.
 mkdir -p "$checkout/build/direct-probe"

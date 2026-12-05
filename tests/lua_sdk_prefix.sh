@@ -41,4 +41,27 @@ fi
 grep -F 'liblqlConfig.cmake' "$work/missing.log" >/dev/null || {
   cat "$work/missing.log"; fail 'missing SDK failure did not come from package discovery';
 }
-printf '%s\n' 'Lua SDK prefix: alternate runner, matching reuse, mismatch and missing-prefix checks passed'
+
+sdk=$root/build/lua-sdk
+for source in cmake environment; do
+  prefix_args=(-DCMAKE_PREFIX_PATH=)
+  prefix_env=
+  if [[ "$source" == cmake ]]; then prefix_args=(-DCMAKE_PREFIX_PATH="$sdk"); else prefix_env=$sdk; fi
+  CMAKE_PREFIX_PATH="$prefix_env" cmake -S "$root" -B "$work/runner" -U liblql_DIR \
+    -DLQL_LUA_SDK_PREFIX= "${prefix_args[@]}" >"$work/discovery.log" 2>&1 || {
+    cat "$work/discovery.log"; fail "$source CMAKE_PREFIX_PATH failed";
+  }
+  grep -Fx "liblql_DIR:PATH=$sdk/lib/cmake/liblql" "$work/runner/CMakeCache.txt" >/dev/null
+done
+
+cat >"$work/check-stack-env" <<'RUNNER'
+#!/bin/sh
+set -eu
+test "${LQL_TEST_THREAD_STACK:-}" = 1
+test "${GLIBC_TUNABLES:-}" = glibc.pthread.stack_cache_size=0
+exec ./build/debug-lua/lql_lua_runner "$@"
+RUNNER
+chmod +x "$work/check-stack-env"
+LQL_LUAROCKS_TREE="$work/rock" LQL_LUA_RUNNER="$work/check-stack-env" \
+  sh scripts/check_lua_cli_smoke.sh
+printf '%s\n' 'Lua SDK prefix: alternate runner, matching reuse, mismatch, missing prefix and rooted discovery passed'

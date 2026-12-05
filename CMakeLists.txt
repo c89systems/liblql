@@ -349,6 +349,11 @@ if(LQL_BUILD_LUA)
     find_package(liblql ${LQL_RESOLVED_VERSION} CONFIG REQUIRED
       PATHS "${LQL_LUA_SDK_PREFIX}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
   else()
+    if(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE STREQUAL "ONLY")
+      # The caller's SDK prefixes are additional target roots for Config lookup.
+      cmake_path(CONVERT "$ENV{CMAKE_PREFIX_PATH}" TO_CMAKE_PATH_LIST lql_env_prefixes)
+      list(APPEND CMAKE_FIND_ROOT_PATH ${CMAKE_PREFIX_PATH} ${lql_env_prefixes})
+    endif()
     find_package(liblql ${LQL_RESOLVED_VERSION} CONFIG REQUIRED)
   endif()
   if(NOT TARGET liblql::lql_shared)

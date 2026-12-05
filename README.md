@@ -244,7 +244,9 @@ contains only `bin/clql` and `share/doc/clql/`; Linux CLI binaries are fully
 static (including glibc and musl targets), while Darwin keeps its normal system
 loader linkage. The CLI archive does not include liblql SDK files.
 `make package-verify` rehearses just the native SDK and CLI under
-`build/package-binary` with its own checksum manifest.
+`build/package-binary` with a `BINARY-SHA256` manifest. Set
+`LQL_BINARY_PACKAGE_DIR` to choose another directory under `build/` that
+does not overlap the release output.
 
 The package version and shared-library ABI generation are separate. Tagged
 source releases use the exact lightweight `vX.Y.Z` tag as the package version;
@@ -280,6 +282,9 @@ it intentionally never exports `LD_LIBRARY_PATH`.
 `LQL_LUA_SDK_PREFIX` may select another owned SDK installation under this
 checkout's generated directories. CMake discovers the shared SDK there in
 Config mode, using the current source version as its minimum. `make lua-rock`
+uses the local SDK by default. Direct CMake builds can also pass a prepared
+target SDK in `CMAKE_PREFIX_PATH` with `LQL_LUA_SDK_PREFIX` unset.
+`make lua-rock`
 reuses a prepared runner only
 when it loads that exact SDK library; otherwise it prepares a separate runner.
 An explicitly supplied `LQL_LUA_RUNNER` must match the selected SDK.

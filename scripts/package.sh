@@ -8,8 +8,8 @@ target=${1:-x86_64-linux-gnu}
 project=liblql
 preset=${target}-release
 build_dir=build/$preset
-dist_dir=${LQL_DIST_DIR:-dist}
-sh "$root/scripts/check_owned_path.sh" "$dist_dir"
+. scripts/package_output.sh
+lql_package_output "${2:-release}"
 checksum_mode=${LQL_PACKAGE_CHECKSUM_MODE:-reset}
 version_header=$build_dir/generated/include/lql/version.h
 build_testing=OFF
@@ -38,9 +38,9 @@ if [ -z "$version" ]; then
 fi
 
 root_name=$project-$version-$target
-stage=build/package/$root_name
+stage=$package_stage/$root_name
 archive=$dist_dir/$root_name.tar.gz
-checksums=$dist_dir/$project-$version-CHECKSUMS
+checksums=$dist_dir/$project-$version-$checksum_suffix
 
 sh scripts/remove_path.sh "$stage"
 mkdir -p "$dist_dir" "$(dirname "$stage")"
@@ -49,11 +49,12 @@ if [ "$checksum_mode" != "append" ]; then
     "$dist_dir"/clql-*.tar.gz \
     "$dist_dir"/$project-*-1.rockspec \
     "$dist_dir"/$project-*-1.src.rock \
-    "$dist_dir"/$project-*-CHECKSUMS
+    "$dist_dir"/$project-*-CHECKSUMS \
+    "$dist_dir"/$project-*-BINARY-SHA256
 fi
 cmake --install "$build_dir" --prefix "$stage"
 
-sh scripts/create_tar_gz.sh build/package "$archive" "$root_name"
+sh scripts/create_tar_gz.sh "$package_stage" "$archive" "$root_name"
 
 (
   cd "$dist_dir"

@@ -4,7 +4,6 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 mkdir -p "$root/build/tmp"
 tree=${LQL_LUAROCKS_TREE:-$root/build/luarocks}
-sdk_prefix=${LQL_LUA_SDK_PREFIX:-$root/build/lua-sdk}
 fixture=${LQL_LUA_CLI_FIXTURE:-$root/examples/status.ndjson}
 lua_cli=$tree/bin/lql.lua
 lua_runner=${LQL_LUA_RUNNER:-$root/build/debug-lua/lql_lua_runner}
@@ -29,6 +28,7 @@ fi
 
 run_lua() {
   env \
+    LQL_TEST_THREAD_STACK=1 GLIBC_TUNABLES=glibc.pthread.stack_cache_size=0 \
     LUA_PATH="$tree/share/lua/5.5/?.lua;$tree/share/lua/5.5/?/init.lua;;" \
     LUA_CPATH="$tree/lib/lua/5.5/?.so;$tree/lib/lua/5.5/?/core.so;;" \
     "$lua_runner" "$lua_script" "$@"

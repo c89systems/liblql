@@ -9,8 +9,8 @@ project=clql
 library_project=liblql
 preset=${target}-release
 build_dir=build/$preset
-dist_dir=${LQL_DIST_DIR:-dist}
-sh "$root/scripts/check_owned_path.sh" "$dist_dir"
+. scripts/package_output.sh
+lql_package_output "${2:-release}"
 version_header=$build_dir/generated/include/lql/version.h
 
 if [ ! -f "$version_header" ]; then
@@ -24,9 +24,9 @@ if [ -z "$version" ]; then
 fi
 
 root_name=$project-$version-$target
-stage=build/package/$root_name
+stage=$package_stage/$root_name
 archive=$dist_dir/$root_name.tar.gz
-checksums=$dist_dir/$library_project-$version-CHECKSUMS
+checksums=$dist_dir/$library_project-$version-$checksum_suffix
 
 sh scripts/remove_path.sh "$stage"
 mkdir -p "$dist_dir"
@@ -37,7 +37,7 @@ if [ ! -f "$checksums" ] ||
 fi
 cmake --install "$build_dir" --prefix "$stage" --component clql
 
-sh scripts/create_tar_gz.sh build/package "$archive" "$root_name"
+sh scripts/create_tar_gz.sh "$package_stage" "$archive" "$root_name"
 
 (
   cd "$dist_dir"
