@@ -6,7 +6,7 @@ cd "$root"
 
 tmp=build/tar-portability
 fakebin=$tmp/bin
-base=$tmp/input
+base="$tmp/input #1"
 archive=$tmp/out.tar.gz
 real_tar=$(command -v tar)
 

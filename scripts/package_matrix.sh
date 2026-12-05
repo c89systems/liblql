@@ -23,8 +23,7 @@ sh scripts/remove_path.sh "$dist_dir"/$project-*.tar.gz "$dist_dir"/clql-*.tar.g
 mode=reset
 for target in $targets; do
   printf 'package matrix: building %s\n' "$target"
-  LQL_PACKAGE_CHECKSUM_MODE=$mode sh scripts/package.sh "$target"
-  sh scripts/package_clql.sh "$target"
+  LQL_PACKAGE_CHECKSUM_MODE=$mode sh scripts/package.sh "$target" release sdk-and-cli
   mode=append
 done
 

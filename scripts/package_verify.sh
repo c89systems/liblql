@@ -511,7 +511,7 @@ verify_source_archive() {
     tests/fixtures/dependency-cache-retry-payload.txt \
     scripts/check_dependency_cache_privacy_regression.sh \
     scripts/package-verify.sh \
-    scripts/package_clql.sh \
+    scripts/package.sh \
     scripts/package_output.sh \
     scripts/package_lua.sh \
     scripts/package_source.sh \

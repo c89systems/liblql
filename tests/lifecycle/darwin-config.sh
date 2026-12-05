@@ -7,16 +7,15 @@ trap 'sh "$root/scripts/remove_path.sh" "$work"' EXIT
 fixture=$work/checkout
 mkdir -p "$fixture/cmake" "$fixture/scripts" "$work/bin"
 cp "$root/CMakePresets.json" "$fixture/"
-cp "$root/scripts/"{package.sh,package_clql.sh,package_output.sh,remove_path.sh} "$fixture/scripts/"
+cp "$root/scripts/"{package.sh,package_output.sh,remove_path.sh} "$fixture/scripts/"
 : >"$fixture/cmake/cpkt-toolchain.cmake"
 printf fixture >"$fixture/LICENSE"
 printf fixture >"$fixture/README.md"
 for script in deps.sh check_owned_path.sh; do
   printf '#!/bin/sh\nexit 0\n' >"$fixture/scripts/$script"
 done
-# Stop at staging after configuration/build. Running CTest for Darwin is a
-# separate failure, so enabling test compilation cannot enable cross execution.
-printf '#!/bin/sh\nexit 73\n' >"$fixture/scripts/create_tar_gz.sh"
+# A local placeholder archive lets the fixture check both install components.
+printf '#!/bin/sh\ntouch "$2"\n' >"$fixture/scripts/create_tar_gz.sh"
 cat >"$fixture/CMakeLists.txt" <<'PROJECT'
 cmake_minimum_required(VERSION 3.20)
 project(darwin_configuration NONE)
@@ -31,14 +30,23 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/include/lql/version.h"
   "#define LQL_VERSION \"0.0.0\"\n")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/clql" "fixture")
 PROJECT
-export REAL_CMAKE
+export REAL_CMAKE PACKAGE_TRACE=$work/package.trace
 REAL_CMAKE=$(command -v cmake)
 cat >"$work/bin/cmake" <<'CMAKE'
 #!/bin/sh
+if [ "$PWD" != "$(pwd -P)" ]; then
+  printf 'package configure used the logical checkout path: %s\n' "$PWD" >&2
+  exit 88
+fi
 case "$1" in
-  --build) exit "${DENY_BUILD:-0}" ;;
-  --install) exit 73 ;;
-  --preset) [ "${DENY_BUILD:-0}" = 0 ] || exit "$DENY_BUILD" ;;
+  --build) printf 'build\n' >>"$PACKAGE_TRACE"; exit 0 ;;
+  --install)
+    case "$*" in
+      *' --component clql') printf 'CLI\n' >>"$PACKAGE_TRACE" ;;
+      *) printf 'SDK\n' >>"$PACKAGE_TRACE" ;;
+    esac
+    exit 0
+    ;;
 esac
 exec "$REAL_CMAKE" "$@"
 CMAKE
@@ -71,48 +79,37 @@ poison_cache
 cmake --preset "$preset" >"$work/configure.log" 2>&1
 check_cache
 poison_cache
-status=0
 cmake --preset "$preset" \
   -DCMAKE_INSTALL_BINDIR:PATH="$fixture/build/elsewhere" \
   -DCMAKE_INSTALL_LIBDIR:PATH="$fixture/build/elsewhere" \
   -DCMAKE_INSTALL_INCLUDEDIR:PATH="$fixture/build/elsewhere" \
   -DCMAKE_INSTALL_DATADIR:PATH="$fixture/build/elsewhere" >"$work/configure.log" 2>&1
-sh scripts/package.sh arm64-apple-darwin >"$work/sdk.log" 2>&1 || status=$?
-if [[ "$status" != 73 ]]; then
-  cat "$work/sdk.log"
-  fail "SDK packaging stopped with $status before staging"
-fi
+: >"$PACKAGE_TRACE"
+sh scripts/package.sh arm64-apple-darwin release sdk-and-cli >"$work/package.log" 2>&1 || {
+  cat "$work/package.log"; fail 'SDK and CLI packaging failed';
+}
+cmp -s "$PACKAGE_TRACE" <(printf 'build\nSDK\nCLI\n') ||
+  fail 'Darwin SDK and CLI did not share one prepared build'
 check_cache
 for entry in BINDIR:bin LIBDIR:lib INCLUDEDIR:include DATADIR:share; do
   grep -Fx "CMAKE_INSTALL_${entry%:*}:PATH=${entry#*:}" "$cache" >/dev/null ||
     fail "packaging retained an unsafe install destination for ${entry%:*}"
 done
-touch dist/liblql-0.0.0-CHECKSUMS dist/liblql-0.0.0-arm64-apple-darwin.tar.gz
-status=0
-DENY_BUILD=86 sh scripts/package_clql.sh arm64-apple-darwin >"$work/cli.log" 2>&1 ||
-  status=$?
-if [[ "$status" != 73 ]]; then
-  cat "$work/cli.log"
-  fail "CLI packaging stopped with $status before staging the prepared binary"
-fi
 printf 'Darwin configuration: cold/warm presets compile tests once and stage the SDK and CLI without cross execution\n'
 
 # The binary scope validates physical ownership even from a logical checkout path.
 ln -s "$fixture" "$work/checkout-alias"
 cd -L "$work/checkout-alias"
-status=0
-sh scripts/package.sh x86_64-linux-gnu binary >"$work/alias-sdk.log" 2>&1 || status=$?
-if [[ "$status" != 73 ]]; then
-  cat "$work/alias-sdk.log"
-  fail "binary SDK from a checkout alias stopped with $status before staging"
+: >"$PACKAGE_TRACE"
+if sh scripts/package.sh x86_64-linux-musl binary >"$work/foreign.log" 2>&1; then
+  fail 'binary rehearsal accepted a non-native target'
 fi
-touch build/package-binary/liblql-0.0.0-x86_64-linux-gnu.tar.gz
-printf 'fixture  liblql-0.0.0-x86_64-linux-gnu.tar.gz\n' >build/package-binary/liblql-0.0.0-BINARY-SHA256
-status=0
-DENY_BUILD=86 sh scripts/package_clql.sh x86_64-linux-gnu binary >"$work/alias-cli.log" 2>&1 ||
-  status=$?
-if [[ "$status" != 73 ]]; then
-  cat "$work/alias-cli.log"
-  fail "binary CLI from a checkout alias stopped with $status before staging"
-fi
+grep -Fq 'expected native target' "$work/foreign.log" || fail 'missing target diagnostic'
+[[ ! -s "$PACKAGE_TRACE" && ! -e build/package-binary ]] ||
+  fail 'binary rehearsal touched outputs for a non-native target'
+sh scripts/package.sh x86_64-linux-gnu binary sdk-and-cli >"$work/alias.log" 2>&1 || {
+  cat "$work/alias.log"; fail 'binary packaging failed from checkout alias';
+}
+cmp -s "$PACKAGE_TRACE" <(printf 'build\nSDK\nCLI\n') ||
+  fail 'binary SDK and CLI did not share one prepared build'
 printf 'Binary packaging: a checkout alias can stage both native archives\n'

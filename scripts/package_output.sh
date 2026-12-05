@@ -2,7 +2,8 @@
 
 # Select the output contract before a packager prepares tools or stages files.
 lql_package_output() {
-  root=$(CDPATH= cd -- "$root" && pwd -P) || return 1
+  CDPATH= cd -P -- "$root" || return 1
+  root=$PWD
   dist_dir=${LQL_DIST_DIR:-dist}
   package_stage=build/package
   checksum_suffix=CHECKSUMS

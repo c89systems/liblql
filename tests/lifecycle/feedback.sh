@@ -13,7 +13,7 @@ cat >"$work/step" <<'STEP'
 #!/bin/sh
 name=${0##*/}
 case "$name" in
-  package.sh|package_clql.sh|package-verify.sh)
+  package.sh|package-verify.sh)
     root=$(pwd -P)
     . scripts/package_output.sh
     lql_package_output binary || exit $?
@@ -27,7 +27,7 @@ for script in check_owned_path.sh build.sh deps.sh check_lua_symbols.sh \
   check_lifecycle_version_contract.sh \
   check_development_runtime.sh check_valgrind.sh check_direct_parity_smoke.sh \
   check_direct_perf_gate.sh check_direct_parity_matrix.sh package.sh \
-  package_clql.sh package-verify.sh run_linux_release_matrix.sh; do
+  package-verify.sh run_linux_release_matrix.sh; do
   cp "$work/step" "$checkout/scripts/$script"
   chmod +x "$checkout/scripts/$script"
 done
@@ -53,7 +53,7 @@ for step in build.sh check_development_runtime.sh check_valgrind.sh \
   run_linux_release_matrix.sh; do
   once "$step"
 done
-for step in package.sh package_clql.sh package-verify.sh; do
+for step in package.sh package-verify.sh; do
   [[ $(count "$step") == 0 ]] || fail "prerelease duplicated binary proof: $step"
 done
 [[ $(grep -Fc 'cmake --preset release' "$TRACE") == 1 ]] || fail 'release build configured twice'
@@ -90,11 +90,13 @@ make --no-print-directory -C "$checkout" package-verify \
   LQL_DIST_DIR=dist LQL_BINARY_PACKAGE_DIR=build/rehearsal-link >"$work/make.log" 2>&1 || {
   cat "$work/make.log"; fail 'binary rehearsal failed';
 }
-for step in package.sh package_clql.sh package-verify.sh; do
+for step in package.sh package-verify.sh; do
   once "$step"
 done
 grep -Fx 'package-verify.sh binary' "$TRACE" >/dev/null || fail 'missing binary manifest scope'
-[[ $(grep -Fxc "package-output $checkout/build/rehearsal BINARY-SHA256" "$TRACE") == 3 ]] ||
+grep -Fx 'package.sh x86_64-linux-gnu binary sdk-and-cli' "$TRACE" >/dev/null ||
+  fail 'binary rehearsal did not prepare and stage both packages together'
+[[ $(grep -Fxc "package-output $checkout/build/rehearsal BINARY-SHA256" "$TRACE") == 2 ]] ||
   fail 'binary steps did not share the isolated output and manifest'
 [[ $(count run_linux_release_matrix.sh) == 0 ]] || fail 'binary rehearsal produced a matrix'
 mkdir "$checkout/dist"

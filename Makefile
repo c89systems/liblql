@@ -267,8 +267,8 @@ clql-mutation-parity: build-release reference-lql cli-parity-driver
 package:
 	@LQL_BINARY_PACKAGE_DIR="$(LQL_BINARY_PACKAGE_DIR)" sh scripts/package.sh x86_64-linux-gnu binary
 
-package-clql: package
-	@LQL_BINARY_PACKAGE_DIR="$(LQL_BINARY_PACKAGE_DIR)" sh scripts/package_clql.sh x86_64-linux-gnu binary
+package-clql:
+	@LQL_BINARY_PACKAGE_DIR="$(LQL_BINARY_PACKAGE_DIR)" sh scripts/package.sh x86_64-linux-gnu binary sdk-and-cli
 
 package-source:
 	@sh scripts/stage_release_sources.sh
