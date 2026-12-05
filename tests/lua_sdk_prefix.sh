@@ -192,4 +192,23 @@ sh scripts/install_lua_sdk.sh "$work/multiarch-build" "$work/dot-sdk" \
 sh scripts/install_lua_sdk.sh "$work/multiarch-build" "$work/dot-sdk" \
   >>"$work/dot-sdk.log" 2>&1 || { cat "$work/dot-sdk.log"; fail 'dot-libdir SDK refresh failed'; }
 [[ -f "$work/dot-sdk/liblql.so.0" ]] || fail 'dot-libdir SDK refresh lost the shared library'
+
+# Predating the inventory does not make additions to a prefix SDK-owned.
+legacy_sdk=$work/legacy-sdk
+cp -a "$root/build/lua-sdk" "$legacy_sdk"
+sh scripts/remove_path.sh "$legacy_sdk/.liblql-sdk-files"
+for extra in include/lql/local-extension.h lib/cmake/liblql/local.cmake share/doc/liblql/local.md; do
+  printf 'locally maintained\n' >"$legacy_sdk/$extra"
+  if sh scripts/install_lua_sdk.sh "$root/build/release" "$legacy_sdk" \
+    >"$work/legacy-sdk.log" 2>&1; then
+    fail "accepted unowned legacy SDK content: $extra"
+  fi
+  grep -Fq 'unexpected entry in installation prefix' "$work/legacy-sdk.log" || {
+    cat "$work/legacy-sdk.log"; fail "missing legacy ownership diagnostic for $extra";
+  }
+  grep -Fxq 'locally maintained' "$legacy_sdk/$extra" || fail "changed unowned SDK content: $extra"
+  sh scripts/remove_path.sh "$legacy_sdk/$extra"
+done
+sh scripts/install_lua_sdk.sh "$root/build/release" "$legacy_sdk" \
+  >"$work/legacy-sdk.log" 2>&1 || { cat "$work/legacy-sdk.log"; fail 'refresh of a legacy SDK failed'; }
 printf '%s\n' 'Lua SDK prefix: alternate runner, matching reuse, mismatch, missing prefix and rooted discovery passed'

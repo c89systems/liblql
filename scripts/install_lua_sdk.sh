@@ -53,11 +53,19 @@ elif [ -e "$prefix" ]; then
         lib64/*) relative=lib/${relative#lib64/} ;;
       esac
       case $relative in
-        include|include/lql|include/lql/*|share|share/doc|share/doc/liblql|share/doc/liblql/*) ;;
-        lib|lib/cmake|lib/cmake/liblql|lib/cmake/liblql/*|lib/pkgconfig|lib/pkgconfig/liblql.pc) ;;
-        lib/liblql.a|lib/liblql.so|lib/liblql.so.*) ;;
-        *) printf "Lua SDK: unexpected entry in installation prefix: %s\n" "$path" >&2; exit 1 ;;
+        include|include/lql|share|share/doc|share/doc/liblql|share/doc/liblql/docs|\
+        lib|lib/cmake|lib/cmake/liblql|lib/pkgconfig)
+          [ -d "$path" ] && [ ! -L "$path" ] && continue ;;
+        include/lql/lql.h|include/lql/version.h|\
+        share/doc/liblql/LICENSE|share/doc/liblql/README.md|\
+        share/doc/liblql/docs/liblql-self-contained-execution-spec.md|\
+        lib/cmake/liblql/liblqlConfig.cmake|lib/cmake/liblql/liblqlConfigVersion.cmake|\
+        lib/cmake/liblql/liblqlTargets.cmake|lib/cmake/liblql/liblqlTargets-*.cmake|\
+        lib/pkgconfig/liblql.pc|lib/liblql.a|lib/liblql.so|lib/liblql.so.[0-9]*)
+          { [ -f "$path" ] || [ -L "$path" ]; } && continue ;;
       esac
+      printf "Lua SDK: unexpected entry in installation prefix: %s\n" "$path" >&2
+      exit 1
     done
   ' sh "$prefix" {} +
 fi
