@@ -52,20 +52,37 @@ for source in cmake environment; do
   grep -Fx "liblql_DIR:PATH=$sdk/lib/cmake/liblql" "$work/runner/CMakeCache.txt" >/dev/null
 done
 
+(
+# Give both sides of the compatibility test an independent version selection.
+# An exact release tag in the active checkout takes precedence over overrides.
+fixture=$work/version-source
+mkdir -p "$fixture/docs"
+cp -R CMakeLists.txt LICENSE README.md cmake include lua scripts src tests tools "$fixture/"
+cp docs/liblql-self-contained-execution-spec.md "$fixture/docs/"
+source "$root/scripts/fixture_cache_env.sh"
+lql_redirect_fixture_caches "$root" "$fixture"
 multiarch=lib/x86_64-linux-gnu
+configure_args=(-G Ninja -DCMAKE_TOOLCHAIN_FILE="$fixture/cmake/cpkt-toolchain.cmake"
+  -DLQL_TARGET_ID=x86_64-linux-gnu -DBUILD_TESTING=OFF
+  -DLQL_BUILD_BINARY=OFF -DLQL_BUILD_DIRECT_PROBE=OFF)
+runner=$work/version-runner
+configure_untagged_runner() {
+  cmake -S "$fixture" -B "$runner" "${configure_args[@]}" \
+    -DCMAKE_BUILD_TYPE=Debug -DLQL_BUILD_LUA=ON -DLQL_VERSION_OVERRIDE=0.0.0 "$@"
+}
 install_versioned_sdk() {
   local version=$1 prefix=$2
-  cmake -S "$root" -B "$work/multiarch-build" -G Ninja \
-    -DCMAKE_TOOLCHAIN_FILE="$root/cmake/cpkt-toolchain.cmake" -DLQL_TARGET_ID=x86_64-linux-gnu \
+  cmake -S "$fixture" -B "$work/multiarch-build" "${configure_args[@]}" \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR="$multiarch" \
     -DLQL_VERSION_OVERRIDE="$version" \
-    -DBUILD_TESTING=OFF -DLQL_BUILD_BINARY=OFF -DLQL_BUILD_DIRECT_PROBE=OFF \
     >"$work/multiarch.log" 2>&1 &&
   cmake --build "$work/multiarch-build" >>"$work/multiarch.log" 2>&1 &&
   CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install "$work/multiarch-build" \
     --prefix "$prefix" >>"$work/multiarch.log" 2>&1 || {
     cat "$work/multiarch.log"; fail "multiarch SDK installation failed for $version";
   }
+  grep -Fx "Version: $version" "$prefix/$multiarch/pkgconfig/liblql.pc" >/dev/null ||
+    fail "installed fixture version differs from $version"
 }
 multiarch_sdk=$work/multiarch-sdk
 install_versioned_sdk 0.4.1 "$multiarch_sdk"
@@ -77,27 +94,28 @@ for source in explicit cmake environment; do
     cmake) prefix_args+=(-DCMAKE_PREFIX_PATH="$multiarch_sdk") ;;
     environment) prefix_env=$multiarch_sdk ;;
   esac
-  CMAKE_PREFIX_PATH="$prefix_env" cmake -S "$root" -B "$work/runner" \
+  CMAKE_PREFIX_PATH="$prefix_env" configure_untagged_runner \
     "${prefix_args[@]}" >>"$work/multiarch.log" 2>&1 || {
     cat "$work/multiarch.log"; fail "multiarch SDK discovery via $source failed";
   }
   grep -Fx "liblql_DIR:PATH=$multiarch_sdk/$multiarch/cmake/liblql" \
-    "$work/runner/CMakeCache.txt" >/dev/null
+    "$runner/CMakeCache.txt" >/dev/null
 done
-cmake --build "$work/runner" --target lql_lua_runner >>"$work/multiarch.log" 2>&1 || {
+cmake --build "$runner" --target lql_lua_runner >>"$work/multiarch.log" 2>&1 || {
   cat "$work/multiarch.log"; fail 'multiarch SDK runner link failed';
 }
 install_versioned_sdk 0.4.2 "$work/newer-sdk"
-cmake -S "$root" -B "$work/runner" -DLQL_LUA_SDK_PREFIX="$work/newer-sdk" \
+configure_untagged_runner -DLQL_LUA_SDK_PREFIX="$work/newer-sdk" \
   >"$work/newer.log" 2>&1 || { cat "$work/newer.log"; fail 'compatible newer SDK rejected'; }
 install_versioned_sdk 0.4.0 "$work/older-sdk"
-if cmake -S "$root" -B "$work/runner" -DLQL_LUA_SDK_PREFIX="$work/older-sdk" \
+if configure_untagged_runner -DLQL_LUA_SDK_PREFIX="$work/older-sdk" \
   >"$work/older.log" 2>&1; then
   fail 'accepted SDK below compatibility floor'
 fi
 grep -Fq 'requested version "0.4.1"' "$work/older.log" || {
   cat "$work/older.log"; fail 'older SDK failure did not come from the compatibility check';
 }
+)
 
 mkdir "$work/empty"
 if cmake -S "$root" -B "$work/runner" \
