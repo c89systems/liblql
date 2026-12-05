@@ -12,7 +12,16 @@ done
 mkdir -p "$work/checkout/scripts" "$work/checkout/build" "$work/sibling"
 mkdir -p "$work/checkout/cmake"
 cp cmake/LqlCachePaths.cmake "$work/checkout/cmake/"
-cp scripts/{check_owned_path,remove_path}.sh "$work/checkout/scripts/"
+cp scripts/{check_owned_path,remove_path,install_lua_sdk,package_output}.sh "$work/checkout/scripts/"
+mkdir "$work/sibling/sdk-scratch"
+ln -s "$work/sibling/sdk-scratch" "$work/checkout/build/tmp"
+if sh "$work/checkout/scripts/install_lua_sdk.sh" "$work/checkout/build/producer" \
+  "$work/checkout/build/sdk" >"$work/sdk-scratch.log" 2>&1; then
+  fail 'SDK refresh accepted a symlinked scratch root'
+fi
+grep -Fq 'symlinked workspace' "$work/sdk-scratch.log" || fail 'missing SDK scratch diagnostic'
+[[ -z $(ls -A "$work/sibling/sdk-scratch") ]] || fail 'SDK refresh wrote outside the checkout'
+unlink "$work/checkout/build/tmp"
 touch "$work/checkout/source" "$work/sibling/keep"
 if sh "$work/checkout/scripts/remove_path.sh" "$work/checkout/source"; then fail 'deleted source through cleanup'; fi
 [[ -f "$work/checkout/source" ]] || fail 'source disappeared'

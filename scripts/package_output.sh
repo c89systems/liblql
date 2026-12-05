@@ -129,6 +129,12 @@ lql_write_package() (
   archive=$1
   checksums=$2
   archive_name=${archive##*/}
+  for path in "$archive" "$checksums"; do
+    if [ -L "$path" ] || { [ -e "$path" ] && [ ! -f "$path" ]; }; then
+      printf 'package: expected a regular file destination: %s\n' "$path" >&2
+      exit 1
+    fi
+  done
   pending=$(mktemp -d "$dist_dir/.package.XXXXXXXX")
   trap 'sh scripts/remove_path.sh "$pending"' EXIT
 
@@ -140,6 +146,6 @@ lql_write_package() (
 
   # Record ownership before the archive becomes visible. A retry can reset
   # the inventory even if publishing the archive fails.
-  mv -f -- "$pending/checksums" "$checksums"
-  mv -f -- "$pending/$archive_name" "$archive"
+  mv -fT -- "$pending/checksums" "$checksums" || exit $?
+  mv -fT -- "$pending/$archive_name" "$archive"
 )

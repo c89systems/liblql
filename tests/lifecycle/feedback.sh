@@ -171,6 +171,18 @@ cp "$root/scripts/check_owned_path.sh" "$checkout/scripts/"
   lql_package_output binary
   lql_write_package "$archive" "$checksums" payload reset
   (cd "$dist_dir" && sha256sum -c "${checksums##*/}") >/dev/null
+  mkdir "$dist_dir/blocked-directory"
+  ln -s blocked-directory "$dist_dir/blocked-link"
+  cp "$checksums" "$work/original-checksums"
+  for destination in "$dist_dir/blocked-directory" "$dist_dir/blocked-link"; do
+    if lql_write_package "$destination" "$checksums" payload append ||
+       lql_write_package "$dist_dir/unpublished" "$destination" payload append; then
+      fail 'published a package with a directory destination'
+    fi
+    cmp "$checksums" "$work/original-checksums" || fail 'changed manifest after rejecting a destination'
+    [[ ! -e "$dist_dir/unpublished" && -z $(ls -A "$dist_dir/blocked-directory") ]] ||
+      fail 'wrote an archive after rejecting a destination'
+  done
   if LQL_DIST_DIR=build/rehearsal lql_package_output release; then
     fail 'release output overlapped the selected rehearsal'
   fi

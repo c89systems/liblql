@@ -2,7 +2,7 @@
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
-sh "$root/scripts/check_owned_path.sh" --no-symlinks "$1" "$2"
+sh "$root/scripts/check_owned_path.sh" --no-symlinks "$1" "$2" "$root/build/tmp"
 build_dir=$(realpath -m -- "$1")
 prefix=$(realpath -m -- "$2")
 . "$root/scripts/package_output.sh"
@@ -48,7 +48,14 @@ cleanup() {
 }
 trap cleanup EXIT
 CMAKE_INSTALL_MODE=COPY DESTDIR="$stage" cmake --install "$build_dir" --prefix /sdk
-[ -d "$stage/sdk" ] || { printf '%s\n' 'Lua SDK: CMake installed no SDK payload' >&2; exit 1; }
+version=$(sed -n 's/^#define LQL_VERSION "\(.*\)"/\1/p' "$build_dir/generated/include/lql/version.h")
+libdir=$(sed -n 's/^CMAKE_INSTALL_LIBDIR:[^=]*=//p' "$build_dir/CMakeCache.txt")
+if ! cmake -S "$root/cmake/lua-sdk-check" -B "$stage/check" -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE= -DCMAKE_INSTALL_LIBDIR="$libdir" \
+  -DLQL_LUA_SDK_PREFIX="$stage/sdk" -DLQL_RESOLVED_VERSION="$version"; then
+  printf '%s\n' 'Lua SDK: staged install did not form a complete SDK prefix' >&2
+  exit 1
+fi
 mkdir -p "$(dirname -- "$prefix")"
 if [ -d "$prefix" ]; then
   chmod --reference="$prefix" "$stage/sdk"

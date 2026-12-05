@@ -124,6 +124,19 @@ fi
 grep -Fq 'liblql config is outside LQL_LUA_SDK_PREFIX' "$work/alias.log" || {
   cat "$work/alias.log"; fail 'symlinked SDK failure did not come from the prefix check';
 }
+for asset in include lib/liblql.so.0; do
+  alias_sdk=$work/aliased-${asset##*/}
+  cp -a "$root/build/lua-sdk" "$alias_sdk"
+  sh scripts/remove_path.sh "$alias_sdk/$asset"
+  ln -s "$root/build/lua-sdk/$asset" "$alias_sdk/$asset"
+  if cmake -S "$root" -B "$work/runner" -DLQL_LUA_SDK_PREFIX="$alias_sdk" \
+    >"$work/alias.log" 2>&1; then
+    fail "accepted SDK with a symlinked $asset outside its prefix"
+  fi
+  grep -Eq 'liblql (include directory|shared library) is outside LQL_LUA_SDK_PREFIX' "$work/alias.log" || {
+    cat "$work/alias.log"; fail "missing containment diagnostic for $asset";
+  }
+done
 
 cat >"$work/check-stack-env" <<'RUNNER'
 #!/bin/sh
@@ -159,4 +172,16 @@ cmake -S "$root" -B "$work/runner" -DLQL_LUA_SDK_PREFIX="$multiarch_sdk" \
   >>"$work/refresh.log" 2>&1 || { cat "$work/refresh.log"; fail 'shared-only SDK refresh failed'; }
 [[ ! -e "$exports/liblqlTargets-obsolete.cmake" && ! -e "$multiarch_sdk/$multiarch/liblql.a" ]] ||
   fail 'shared-only refresh retained static payloads'
+
+cmake -S "$root" -B "$work/multiarch-build" -DCMAKE_INSTALL_LIBDIR="$work/displaced-lib" \
+  >"$work/refresh.log" 2>&1 || { cat "$work/refresh.log"; fail 'absolute libdir fixture failed'; }
+if sh scripts/install_lua_sdk.sh "$work/multiarch-build" "$multiarch_sdk" \
+  >"$work/refresh.log" 2>&1; then
+  fail 'published an incomplete staged SDK'
+fi
+grep -Fq 'staged install did not form a complete SDK prefix' "$work/refresh.log" || {
+  cat "$work/refresh.log"; fail 'missing diagnostic for incomplete SDK staging';
+}
+[[ -f "$exports/liblqlConfig.cmake" && -f "$multiarch_sdk/$multiarch/liblql.so.0" ]] ||
+  fail 'incomplete staging replaced the working SDK'
 printf '%s\n' 'Lua SDK prefix: alternate runner, matching reuse, mismatch, missing prefix and rooted discovery passed'
