@@ -55,24 +55,51 @@ cmake -S "$root" -B "$work/multiarch-build" -G Ninja \
   -DBUILD_TESTING=OFF -DLQL_BUILD_BINARY=OFF -DLQL_BUILD_DIRECT_PROBE=OFF \
   >"$work/multiarch.log" 2>&1 &&
 cmake --build "$work/multiarch-build" >>"$work/multiarch.log" 2>&1 &&
-cmake --install "$work/multiarch-build" --prefix "$work/multiarch-sdk" >>"$work/multiarch.log" 2>&1 &&
-cmake -S "$root" -B "$work/runner" -DLQL_LUA_SDK_PREFIX="$work/multiarch-sdk" \
-  -DCMAKE_INSTALL_LIBDIR="$multiarch" >>"$work/multiarch.log" 2>&1 &&
-cmake --build "$work/runner" --target lql_lua_runner >>"$work/multiarch.log" 2>&1 || {
-  cat "$work/multiarch.log"; fail 'multiarch SDK discovery and runner link failed';
+cmake --install "$work/multiarch-build" --prefix "$work/multiarch-sdk" >>"$work/multiarch.log" 2>&1 || {
+  cat "$work/multiarch.log"; fail 'multiarch SDK installation failed';
 }
-grep -Fx "liblql_DIR:PATH=$work/multiarch-sdk/$multiarch/cmake/liblql" \
-  "$work/runner/CMakeCache.txt" >/dev/null
+multiarch_sdk=$work/multiarch-sdk
+for source in explicit cmake environment; do
+  prefix_args=(-DCMAKE_PREFIX_PATH= -DLQL_LUA_SDK_PREFIX=)
+  prefix_env=
+  case "$source" in
+    explicit) prefix_args+=(-DLQL_LUA_SDK_PREFIX="$multiarch_sdk") ;;
+    cmake) prefix_args+=(-DCMAKE_PREFIX_PATH="$multiarch_sdk") ;;
+    environment) prefix_env=$multiarch_sdk ;;
+  esac
+  CMAKE_PREFIX_PATH="$prefix_env" cmake -S "$root" -B "$work/runner" \
+    "${prefix_args[@]}" >>"$work/multiarch.log" 2>&1 || {
+    cat "$work/multiarch.log"; fail "multiarch SDK discovery via $source failed";
+  }
+  grep -Fx "liblql_DIR:PATH=$multiarch_sdk/$multiarch/cmake/liblql" \
+    "$work/runner/CMakeCache.txt" >/dev/null
+done
+cmake --build "$work/runner" --target lql_lua_runner >>"$work/multiarch.log" 2>&1 || {
+  cat "$work/multiarch.log"; fail 'multiarch SDK runner link failed';
+}
 
 mkdir "$work/empty"
 if cmake -S "$root" -B "$work/runner" \
   -DLQL_LUA_SDK_PREFIX="$work/empty" \
+  -DCMAKE_INSTALL_LIBDIR=../alternate-one/lib \
   -Dliblql_DIR="$root/build/lua-sdk/lib/cmake/liblql" \
   >"$work/missing.log" 2>&1; then
   fail 'a missing explicit SDK prefix fell back to another installation'
 fi
 grep -F 'liblqlConfig.cmake' "$work/missing.log" >/dev/null || {
   cat "$work/missing.log"; fail 'missing SDK failure did not come from package discovery';
+}
+mkdir -p "$work/empty/lib/cmake"
+ln -s "$work/alternate-one/lib/cmake/liblql" "$work/empty/lib/cmake/liblql"
+for library in liblql.a liblql.so.0; do
+  ln -s "$work/alternate-one/lib/$library" "$work/empty/lib/$library"
+done
+if cmake -S "$root" -B "$work/runner" -DLQL_LUA_SDK_PREFIX="$work/empty" \
+  -DCMAKE_INSTALL_LIBDIR=lib >"$work/alias.log" 2>&1; then
+  fail 'a symlink escaped the explicit SDK prefix'
+fi
+grep -Fq 'liblql config is outside LQL_LUA_SDK_PREFIX' "$work/alias.log" || {
+  cat "$work/alias.log"; fail 'symlinked SDK failure did not come from the prefix check';
 }
 
 cat >"$work/check-stack-env" <<'RUNNER'

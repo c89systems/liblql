@@ -285,8 +285,10 @@ it intentionally never exports `LD_LIBRARY_PATH`.
 
 `LQL_LUA_SDK_PREFIX` may select another owned SDK installation under this
 checkout's generated directories. CMake discovers the shared SDK there in
-Config mode, using the current source version as its minimum. Direct CMake builds can pass a prepared
-target SDK in `CMAKE_PREFIX_PATH` with `LQL_LUA_SDK_PREFIX` unset.
+Config mode, using the current source version as its minimum. Direct CMake
+builds can pass a prepared target SDK in `CMAKE_PREFIX_PATH` with
+`LQL_LUA_SDK_PREFIX` unset. Both paths support standard and native multiarch
+SDK layouts.
 `make lua-rock` uses the local SDK by default and reuses a runner that
 loads the selected SDK library. For another installation it prepares its own runner.
 An explicitly supplied `LQL_LUA_RUNNER` must match the selected SDK.

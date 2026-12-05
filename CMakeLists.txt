@@ -346,7 +346,18 @@ if(LQL_BUILD_FUZZERS)
 endif()
 
 if(LQL_BUILD_LUA)
-  set(lql_sdk_search "${LQL_LUA_SDK_PREFIX};${CMAKE_PREFIX_PATH};$ENV{CMAKE_PREFIX_PATH}")
+  set(lql_sdk_suffixes lib/cmake/liblql)
+  if(CPKT_TARGET_ID)
+    # Bootlin may leave CMAKE_LIBRARY_ARCHITECTURE empty.
+    list(APPEND lql_sdk_suffixes "lib/${CPKT_TARGET_ID}/cmake/liblql")
+  endif()
+  set(lql_sdk_libdir "${CMAKE_INSTALL_LIBDIR}")
+  cmake_path(NORMAL_PATH lql_sdk_libdir)
+  if(NOT IS_ABSOLUTE "${lql_sdk_libdir}" AND NOT lql_sdk_libdir MATCHES "^[.][.](/|$)")
+    list(APPEND lql_sdk_suffixes "${lql_sdk_libdir}/cmake/liblql")
+  endif()
+  list(REMOVE_DUPLICATES lql_sdk_suffixes)
+  set(lql_sdk_search "${LQL_LUA_SDK_PREFIX};${CMAKE_PREFIX_PATH};$ENV{CMAKE_PREFIX_PATH};${lql_sdk_suffixes}")
   if(DEFINED LQL_LUA_SDK_SEARCH AND
      NOT lql_sdk_search STREQUAL LQL_LUA_SDK_SEARCH AND
      liblql_DIR STREQUAL LQL_LUA_SDK_FOUND_DIR)
@@ -355,17 +366,22 @@ if(LQL_BUILD_LUA)
   if(LQL_LUA_SDK_PREFIX)
     # An explicit prefix owns discovery when a runner previously used another SDK.
     unset(liblql_DIR CACHE)
-    find_package(liblql ${LQL_RESOLVED_VERSION} CONFIG REQUIRED
-      PATHS "${LQL_LUA_SDK_PREFIX}"
-      PATH_SUFFIXES "${CMAKE_INSTALL_LIBDIR}/cmake/liblql"
-      NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
-  else()
-    if(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE STREQUAL "ONLY")
-      # The caller's SDK prefixes are additional target roots for Config lookup.
-      cmake_path(CONVERT "$ENV{CMAKE_PREFIX_PATH}" TO_CMAKE_PATH_LIST lql_env_prefixes)
-      list(APPEND CMAKE_FIND_ROOT_PATH ${CMAKE_PREFIX_PATH} ${lql_env_prefixes})
+    set(lql_sdk_search_options
+      PATHS "${LQL_LUA_SDK_PREFIX}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+  elseif(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE STREQUAL "ONLY")
+    # The caller's SDK prefixes are additional target roots for Config lookup.
+    cmake_path(CONVERT "$ENV{CMAKE_PREFIX_PATH}" TO_CMAKE_PATH_LIST lql_env_prefixes)
+    list(APPEND CMAKE_FIND_ROOT_PATH ${CMAKE_PREFIX_PATH} ${lql_env_prefixes})
+  endif()
+  find_package(liblql "${LQL_RESOLVED_VERSION}" CONFIG REQUIRED
+    PATH_SUFFIXES ${lql_sdk_suffixes} ${lql_sdk_search_options})
+  if(LQL_LUA_SDK_PREFIX)
+    file(REAL_PATH "${LQL_LUA_SDK_PREFIX}" lql_sdk_prefix)
+    file(REAL_PATH "${liblql_CONFIG}" lql_sdk_config)
+    cmake_path(IS_PREFIX lql_sdk_prefix "${lql_sdk_config}" lql_sdk_contains_config)
+    if(NOT lql_sdk_contains_config)
+      message(FATAL_ERROR "The liblql config is outside LQL_LUA_SDK_PREFIX: ${lql_sdk_config}")
     endif()
-    find_package(liblql ${LQL_RESOLVED_VERSION} CONFIG REQUIRED)
   endif()
   set(LQL_LUA_SDK_SEARCH "${lql_sdk_search}" CACHE INTERNAL "Previous Lua SDK search inputs")
   set(LQL_LUA_SDK_FOUND_DIR "${liblql_DIR}" CACHE INTERNAL "Previous Lua SDK config directory")
