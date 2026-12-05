@@ -46,6 +46,7 @@ printf '#!/bin/sh\nexit 89\n' >"$work/bin/ctest"
 chmod +x "$work/bin/cmake" "$work/bin/ctest"
 export PATH="$work/bin:$PATH"
 export LQL_DIST_DIR=dist
+export LQL_BINARY_PACKAGE_DIR=build/package-binary
 cd "$fixture"
 preset=arm64-apple-darwin-release
 cache=$fixture/build/$preset/CMakeCache.txt
@@ -95,3 +96,23 @@ if [[ "$status" != 73 ]]; then
   fail "CLI packaging stopped with $status before staging the prepared binary"
 fi
 printf 'Darwin configuration: cold/warm presets compile tests once and stage the SDK and CLI without cross execution\n'
+
+# The binary scope validates physical ownership even from a logical checkout path.
+ln -s "$fixture" "$work/checkout-alias"
+cd -L "$work/checkout-alias"
+status=0
+sh scripts/package.sh x86_64-linux-gnu binary >"$work/alias-sdk.log" 2>&1 || status=$?
+if [[ "$status" != 73 ]]; then
+  cat "$work/alias-sdk.log"
+  fail "binary SDK from a checkout alias stopped with $status before staging"
+fi
+touch build/package-binary/liblql-0.0.0-x86_64-linux-gnu.tar.gz
+printf 'fixture  liblql-0.0.0-x86_64-linux-gnu.tar.gz\n' >build/package-binary/liblql-0.0.0-BINARY-SHA256
+status=0
+DENY_BUILD=86 sh scripts/package_clql.sh x86_64-linux-gnu binary >"$work/alias-cli.log" 2>&1 ||
+  status=$?
+if [[ "$status" != 73 ]]; then
+  cat "$work/alias-cli.log"
+  fail "binary CLI from a checkout alias stopped with $status before staging"
+fi
+printf 'Binary packaging: a checkout alias can stage both native archives\n'
