@@ -1,5 +1,8 @@
 #!/bin/sh
 
+lql_linux_release_targets='x86_64-linux-gnu x86_64-linux-musl aarch64-linux-gnu aarch64-linux-musl armhf-linux-gnu armhf-linux-musl'
+lql_darwin_release_target=arm64-apple-darwin
+
 # Select the output contract before a packager prepares tools or stages files.
 lql_package_output() {
   CDPATH= cd -P -- "$root" || return 1
@@ -59,6 +62,45 @@ lql_paths_overlap() {
   case "$2/" in "$1/"*) return 0 ;; esac
   return 1
 }
+
+lql_source_package_output() {
+  if [ "$checksum_mode" != append ]; then
+    LQL_DIST_DIR=${LQL_DIST_DIR:-$1}
+  fi
+  lql_package_output release || return 1
+  if [ "$checksum_mode" != append ]; then
+    case "$release_dir" in
+      "$root/build/"*) ;;
+      *) printf '%s\n' 'package: standalone source packaging requires LQL_DIST_DIR under build/' >&2; return 1 ;;
+    esac
+    semver='[0-9]+\.[0-9]+\.[0-9]+'
+    case "$2" in
+      source) allowed="liblql-$semver\.tar\.gz" ;;
+      lua) allowed="liblql-(lua-$semver\.tar\.gz|$semver-1\.(rockspec|src\.rock))" ;;
+    esac
+    for path in "$dist_dir"/liblql-*.tar.gz "$dist_dir"/clql-*.tar.gz \
+      "$dist_dir"/liblql-*-1.rockspec "$dist_dir"/liblql-*-1.src.rock; do
+      [ -e "$path" ] || [ -L "$path" ] || continue
+      if ! printf '%s\n' "${path##*/}" | grep -Exq "$allowed"; then
+        printf 'package: %s rehearsal contains an unowned artifact: %s\n' "$2" "$path" >&2
+        return 1
+      fi
+    done
+  fi
+}
+
+lql_check_package_scratch() (
+  sh "$root/scripts/check_owned_path.sh" --no-symlinks "$@" || exit 1
+  for path do
+    scratch=$(realpath -m -- "$path")
+    for output in "$release_dir" "$binary_dir" "$release_stage"; do
+      if lql_paths_overlap "$scratch" "$output"; then
+        printf 'package: scratch overlaps package output: %s\n' "$path" >&2
+        exit 1
+      fi
+    done
+  done
+)
 
 lql_check_package_workspace() (
   workspace=$(realpath -m -- "$1")
@@ -129,16 +171,28 @@ lql_reset_binary_inventory() {
   fi
 }
 
-lql_write_package() (
-  archive=$1
-  checksums=$2
-  archive_name=${archive##*/}
-  for path in "$archive" "$checksums"; do
+lql_check_package_destinations() (
+  for path do
     if [ -L "$path" ] || { [ -e "$path" ] && [ ! -f "$path" ]; }; then
       printf 'package: expected a regular file destination: %s\n' "$path" >&2
       exit 1
     fi
   done
+)
+
+lql_reset_release_inventory() {
+  set -- "$dist_dir"/liblql-*.tar.gz "$dist_dir"/clql-*.tar.gz \
+    "$dist_dir"/liblql-*-1.rockspec "$dist_dir"/liblql-*-1.src.rock \
+    "$dist_dir"/liblql-*-CHECKSUMS
+  lql_check_package_destinations "$@" || return 1
+  rm -f -- "$@"
+}
+
+lql_write_package() (
+  archive=$1
+  checksums=$2
+  archive_name=${archive##*/}
+  lql_check_package_destinations "$archive" "$checksums" || exit 1
   pending=$(mktemp -d "$dist_dir/.package.XXXXXXXX")
   trap 'sh scripts/remove_path.sh "$pending"' EXIT
 

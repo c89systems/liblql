@@ -295,6 +295,7 @@ expect_version 99.99.99 98.97.96
 expect_nested_source_identity
 git symbolic-ref "refs/tags/$symbolic_reserved_tag" "refs/tags/$reserved_tag"
 expect_version 99.99.99
+remove_path "$artifact_dist"
 LQL_DIST_DIR="$artifact_dist" sh scripts/package_source.sh \
   >build/lifecycle-version-contract-symbolic-package.log 2>&1 || {
     cat build/lifecycle-version-contract-symbolic-package.log >&2

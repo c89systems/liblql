@@ -3,5 +3,6 @@ set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
+export LQL_DIST_DIR=${LQL_DIST_DIR:-build/package-source-rehearsal}
 sh scripts/package_source.sh
 sh scripts/package-verify.sh source

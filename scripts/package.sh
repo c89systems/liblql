@@ -74,11 +74,7 @@ else
   if [ "$checksum_suffix" = BINARY-SHA256 ]; then
     lql_reset_binary_inventory
   elif [ "$checksum_mode" != "append" ]; then
-    sh scripts/remove_path.sh "$dist_dir"/$project-*.tar.gz \
-      "$dist_dir"/clql-*.tar.gz \
-      "$dist_dir"/$project-*-1.rockspec \
-      "$dist_dir"/$project-*-1.src.rock \
-      "$dist_dir"/$project-*-CHECKSUMS
+    lql_reset_release_inventory
   fi
   CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install "$build_dir" --prefix "$stage"
   lql_write_package "$archive" "$checksums" "$root_name" "$checksum_mode"

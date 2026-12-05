@@ -6,20 +6,12 @@ cd "$root"
 
 project=liblql
 . scripts/package_output.sh
-lql_package_output release
 checksum_mode=${LQL_PACKAGE_CHECKSUM_MODE:-reset}
+lql_source_package_output build/package-source-rehearsal source
 build_dir=${LQL_SOURCE_PACKAGE_BUILD_DIR:-build/package-source}
-sh "$root/scripts/check_owned_path.sh" "$build_dir"
 version_build=build/package-source-version
+lql_check_package_scratch "$build_dir" "$version_build"
 version_header=$version_build/generated/include/lql/version.h
-
-remove_matching_files() {
-  for path in "$@"; do
-    if [ -e "$path" ]; then
-      rm -- "$path"
-    fi
-  done
-}
 
 lql_reset_package_workspace "$version_build"
 cmake -DLQL_VERSION_HEADER="$version_header" \
@@ -39,6 +31,7 @@ root_name=$project-$version
 stage=$build_dir/$root_name
 archive=$dist_dir/$root_name.tar.gz
 checksums=$dist_dir/$project-$version-CHECKSUMS
+lql_check_package_destinations "$archive" "$checksums"
 manifest_tmp=$build_dir/source-files.txt
 
 git_root=$(git rev-parse --show-toplevel 2>/dev/null) || git_root=
@@ -65,11 +58,7 @@ fi
 lql_reset_package_workspace "$stage"
 mkdir -p "$stage" "$dist_dir" "$build_dir"
 if [ "$checksum_mode" != "append" ]; then
-  remove_matching_files "$dist_dir"/$project-*.tar.gz \
-    "$dist_dir"/clql-*.tar.gz \
-    "$dist_dir"/$project-*-1.rockspec \
-    "$dist_dir"/$project-*-1.src.rock \
-    "$dist_dir"/$project-*-CHECKSUMS
+  lql_reset_release_inventory
 fi
 
 if [ "$git_root" = "$(pwd -P)" ]; then

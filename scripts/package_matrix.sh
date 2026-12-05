@@ -4,24 +4,65 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 
+case "${1:-}" in
+  '') check_only=0 ;;
+  --check-inputs) check_only=1 ;;
+  *) printf 'package matrix: unknown option: %s\n' "$1" >&2; exit 1 ;;
+esac
 project=liblql
 . scripts/package_output.sh
 lql_package_output release
-targets=${LQL_RELEASE_TARGETS:-"x86_64-linux-gnu x86_64-linux-musl aarch64-linux-gnu aarch64-linux-musl armhf-linux-gnu armhf-linux-musl"}
+linux_targets=$lql_linux_release_targets
+targets=${LQL_RELEASE_TARGETS:-$linux_targets}
+darwin=$lql_darwin_release_target
 
-if scripts/cpkt-toolchains.sh discover arm64-apple-darwin |
-  grep '^status=ready$' >/dev/null 2>&1; then
-  targets="$targets arm64-apple-darwin"
-else
-  printf 'package matrix: skipping arm64-apple-darwin; osxcross is not ready\n'
+if [ -n "${LQL_RELEASE_TARGETS:-}" ]; then
+  case "$release_dir" in
+    "$root/build/"*) ;;
+    *) printf '%s\n' 'package matrix: selected targets need a dedicated LQL_DIST_DIR under build/' >&2; exit 1 ;;
+  esac
+  if LQL_DIST_DIR="$dist_dir" sh scripts/print_release_uploads.sh --complete >/dev/null 2>&1; then
+    printf '%s\n' 'package matrix: selected targets cannot replace a complete release inventory' >&2
+    exit 1
+  fi
 fi
+set -f
+set -- $targets
+set +f
+[ "$#" -gt 0 ] || { printf '%s\n' 'package matrix: no targets selected' >&2; exit 1; }
+seen=' '
+for target do
+  case " $linux_targets $darwin " in
+    *" $target "*) ;;
+    *) printf 'package matrix: unknown target: %s\n' "$target" >&2; exit 1 ;;
+  esac
+  case "$seen" in
+    *" $target "*) printf 'package matrix: repeated target: %s\n' "$target" >&2; exit 1 ;;
+  esac
+  seen="$seen$target "
+done
 
-mkdir -p "$dist_dir"
-sh scripts/remove_path.sh "$dist_dir"/$project-*.tar.gz "$dist_dir"/clql-*.tar.gz \
-  "$dist_dir"/$project-*-CHECKSUMS
+case "$seen" in
+  *" $darwin "*)
+    scripts/cpkt-toolchains.sh discover "$darwin" | grep -q '^status=ready$' || {
+      printf '%s\n' 'package matrix: prepare the selected Darwin toolchain first' >&2
+      exit 1
+    }
+    ;;
+  *)
+    if [ -z "${LQL_RELEASE_TARGETS:-}" ]; then
+      if scripts/cpkt-toolchains.sh discover "$darwin" | grep -q '^status=ready$'; then
+        set -- "$@" "$darwin"
+      else
+        printf 'package matrix: skipping arm64-apple-darwin; osxcross is not ready\n'
+      fi
+    fi
+    ;;
+esac
+[ "$check_only" != 1 ] || exit 0
 
 mode=reset
-for target in $targets; do
+for target do
   printf 'package matrix: building %s\n' "$target"
   LQL_PACKAGE_CHECKSUM_MODE=$mode sh scripts/package.sh "$target" release sdk-and-cli
   mode=append

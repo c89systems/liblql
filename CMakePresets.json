@@ -199,39 +199,36 @@
   ],
   "testPresets": [
     {
+      "name": "test-base",
+      "hidden": true,
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error", "stopOnFailure": true, "jobs": 1 }
+    },
+    {
       "name": "musl-debug",
-      "configurePreset": "musl-debug",
-      "output": {
-        "outputOnFailure": true
-      }
+      "inherits": "test-base",
+      "configurePreset": "musl-debug"
     },
     {
       "name": "musl-release",
-      "configurePreset": "musl-release",
-      "output": {
-        "outputOnFailure": true
-      }
+      "inherits": "test-base",
+      "configurePreset": "musl-release"
     },
     {
       "name": "debug",
-      "configurePreset": "debug",
-      "output": {
-        "outputOnFailure": true
-      }
+      "inherits": "test-base",
+      "configurePreset": "debug"
     },
     {
       "name": "debug-lua",
+      "inherits": "test-base",
       "configurePreset": "debug-lua",
-      "output": {
-        "outputOnFailure": true
-      }
+      "filter": { "include": { "name": "^lql\\.lua\\." } }
     },
     {
       "name": "valgrind",
-      "configurePreset": "valgrind",
-      "output": {
-        "outputOnFailure": true
-      }
+      "inherits": "test-base",
+      "configurePreset": "valgrind"
     }
   ]
 }

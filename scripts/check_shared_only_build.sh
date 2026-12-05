@@ -23,6 +23,8 @@ if [ -e "$build_dir/liblql.a" ]; then
   exit 1
 fi
 
+cmake -P "$build_dir/check-sdk-stage.cmake"
+sh "$root/scripts/check_owned_path.sh" --no-symlinks "$install_dir"
 sh "$root/scripts/remove_path.sh" "$install_dir"
 CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install "$build_dir" --prefix "$install_dir"
 if [ -e "$install_dir/lib/liblql.a" ]; then

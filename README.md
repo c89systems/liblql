@@ -168,7 +168,10 @@ it reuses native/Lua prerequisites and benchmark tools within that invocation.
 The source archive reconstruction runs the optimized native suite. The matrix
 supplies final-byte verification, including the native SDK and CLI.
 `make prerelease` requires the full target matrix. Target selection through
-`LQL_RELEASE_TARGETS` is available for standalone matrix preparation.
+`LQL_RELEASE_TARGETS` is available for standalone matrix preparation with a
+dedicated `LQL_DIST_DIR` under `build/`.
+`TEST_ALL_GATES` selects local checks for `make test-all`. The prerelease and
+final release graphs use the standard gate list.
 Host version/tag/source-packaging behavior runs once; five small cache-routing
 tests cover local, global, mixed, spaced, and no-HOME environments separately.
 The 24 heap profiles retain both first-use and reused execution, the 100 MiB
@@ -251,6 +254,9 @@ loader linkage. The CLI archive does not include liblql SDK files.
 `build/package-binary` with a `BINARY-SHA256` manifest. Set
 `LQL_BINARY_PACKAGE_DIR` to choose a dedicated directory under `build/`.
 Rehearsal cleanup follows that directory's binary manifest.
+`make package-source` and `make release-lua-artifacts` stage standalone artifacts
+under `build/package-source-rehearsal` and `build/package-lua-rehearsal`.
+`make release-upload-list` requires the complete release inventory.
 
 The package version and shared-library ABI generation are separate. Tagged
 source releases use the exact lightweight `vX.Y.Z` tag as the package version;
@@ -292,8 +298,9 @@ prepared target SDK in `CMAKE_PREFIX_PATH` with
 `LQL_LUA_SDK_PREFIX` unset. Both paths support standard and native multiarch
 SDK layouts. Use a separate prefix for each SDK installation so its headers,
 libraries, and package metadata share one identity.
-Managed Lua SDK refreshes replace the old SDK and reject prefixes that contain
-unrelated files.
+Native Lua and install smoke checks share one prepared SDK. Managed SDK
+refreshes require prefix-relative installation directories and reject prefixes
+that contain unrelated files.
 `make lua-rock` uses the local SDK by default and reuses a runner that
 loads the selected SDK library. For another installation it prepares its own runner.
 An explicitly supplied `LQL_LUA_RUNNER` must match the selected SDK.

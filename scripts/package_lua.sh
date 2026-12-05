@@ -6,11 +6,11 @@ cd "$root"
 
 project=liblql
 . scripts/package_output.sh
-lql_package_output release
 checksum_mode=${LQL_PACKAGE_CHECKSUM_MODE:-reset}
+lql_source_package_output build/package-lua-rehearsal lua
 build_dir=${LQL_LUA_PACKAGE_BUILD_DIR:-build/package-lua}
-sh "$root/scripts/check_owned_path.sh" "$build_dir"
 version_build=build/package-lua-version
+lql_check_package_scratch "$build_dir" "$version_build"
 version_header=$version_build/generated/include/lql/version.h
 
 lql_reset_package_workspace "$version_build"
@@ -33,16 +33,13 @@ source_archive=$dist_dir/$root_name.tar.gz
 rockspec=$dist_dir/$project-$version-1.rockspec
 src_rock=$dist_dir/$project-$version-1.src.rock
 checksums=$dist_dir/$project-$version-CHECKSUMS
+lql_check_package_destinations "$source_archive" "$rockspec" "$src_rock" "$checksums"
 
 lql_reset_package_workspace "$stage"
 lql_reset_package_workspace "$build_dir/rockpack"
 mkdir -p "$dist_dir"
 if [ "$checksum_mode" != "append" ]; then
-  sh scripts/remove_path.sh "$dist_dir"/$project-*.tar.gz \
-    "$dist_dir"/clql-*.tar.gz \
-    "$dist_dir"/$project-*-1.rockspec \
-    "$dist_dir"/$project-*-1.src.rock \
-    "$dist_dir"/$project-*-CHECKSUMS
+  lql_reset_release_inventory
 fi
 
 sh scripts/render_release_rockspec.sh \

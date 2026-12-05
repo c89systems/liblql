@@ -58,7 +58,11 @@ case "$1" in
    *refs/tags/*) [ "${FIXTURE_SYMBOLIC:-0}" = 1 ] || exit 1; echo refs/tags/other ;;
    *) echo "${FIXTURE_BRANCH:-trunk}" ;;
  esac ;;
- diff-index) [ "${FIXTURE_DIRTY:-0}" = 0 ] ;;
+ status)
+   case "${FIXTURE_DIRTY:-0}" in
+     tracked) echo ' M tracked.c' ;;
+     untracked) echo '?? untracked.c' ;;
+   esac ;;
  rev-parse) case "$2" in
    --show-toplevel) pwd -P ;;
    HEAD) echo head ;;
@@ -71,11 +75,12 @@ case "$1" in
 esac
 GIT
 chmod +x "$work/bin/git"
-env -u LQL_VERSION_OVERRIDE -u LQL_RELEASE_TARGETS PATH="$work/bin:$PATH" sh "$work/checkout/scripts/check_release_commit.sh" >"$work/release.log" 2>&1
-for setting in FIXTURE_BRANCH=feature FIXTURE_DIRTY=1 FIXTURE_TAG_TYPE=tag FIXTURE_SIGNATURE=invalid \
-  LQL_VERSION_OVERRIDE=0.0.1 LQL_RELEASE_TARGETS=x86_64-linux-gnu \
+env -u LQL_VERSION_OVERRIDE -u LQL_RELEASE_TARGETS -u LQL_DIST_DIR PATH="$work/bin:$PATH" sh "$work/checkout/scripts/check_release_commit.sh" >"$work/release.log" 2>&1
+for setting in FIXTURE_BRANCH=feature FIXTURE_DIRTY=tracked FIXTURE_DIRTY=untracked \
+  FIXTURE_TAG_TYPE=tag FIXTURE_SIGNATURE=invalid LQL_VERSION_OVERRIDE=0.0.1 \
+  LQL_RELEASE_TARGETS=x86_64-linux-gnu LQL_DIST_DIR=build/candidate \
   FIXTURE_AMBIGUOUS=1 FIXTURE_SYMBOLIC=1 FIXTURE_TAG_COMMIT=other; do
- if env -u LQL_VERSION_OVERRIDE -u LQL_RELEASE_TARGETS PATH="$work/bin:$PATH" "$setting" sh "$work/checkout/scripts/check_release_commit.sh" >"$work/release.log" 2>&1; then fail "accepted invalid release: $setting"; fi
+ if env -u LQL_VERSION_OVERRIDE -u LQL_RELEASE_TARGETS -u LQL_DIST_DIR PATH="$work/bin:$PATH" "$setting" sh "$work/checkout/scripts/check_release_commit.sh" >"$work/release.log" 2>&1; then fail "accepted invalid release: $setting"; fi
 done
 # The development CLI has a workstation loader and cannot be staged for shipment.
 CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install "$root/build/debug" \

@@ -2,6 +2,8 @@ LQL_OPERATIONS := help deps deps-debug deps-release deps-cross toolchain-check t
 
 LQL_BUILD_JOBS ?= 8
 LQL_BINARY_PACKAGE_DIR ?= build/package-binary
+LQL_SOURCE_REHEARSAL_DIR ?= build/package-source-rehearsal
+LQL_LUA_REHEARSAL_DIR ?= build/package-lua-rehearsal
 LQL_OPERATIONS += reference-lql reference-benchmarks cli-parity-driver cli-parity-contract format-check test-release thread-stack-check musl-stack-check package-qemu-smoke
 .DEFAULT_GOAL := help
 .PHONY: $(LQL_OPERATIONS) lifecycle-workspace
@@ -16,9 +18,11 @@ $(filter-out help clean clean-dist print-test-all-gates print-release-version re
 
 lifecycle-workspace:
 	@sh scripts/check_owned_path.sh '$(CURDIR)/build' '$(CURDIR)/dist' '$(CURDIR)/.cache'
+	@sh scripts/check_owned_path.sh --no-symlinks build/tmp
 	@mkdir -p "$(TMPDIR)"
 
-TEST_ALL_GATES ?= cli-parity-contract lifecycle-check lifecycle-version-contract target-tool-check toolchain-policy-check ctest-contract selector-ast-contract sdk-parity-contract direct-reset direct-no-lonejson test test-release musl-stack-check development-runtime-check mutation-literal-parity shared-only-smoke lua-test lua-rock-toolchain-override-check lua-cli-smoke lua-cli-clql-parity lua-cli-parity lua-artifact-privacy-regression dependency-cache-privacy-regression valgrind fuzz-smoke install-smoke clql-smoke clql-selector-parity clql-mutation-parity package-verify sdk-parity-gate direct-perf-gate direct-callback-whitespace direct-live-heap format-check
+override LQL_STANDARD_GATES := cli-parity-contract lifecycle-check lifecycle-version-contract target-tool-check toolchain-policy-check ctest-contract selector-ast-contract sdk-parity-contract direct-reset direct-no-lonejson test test-release musl-stack-check development-runtime-check mutation-literal-parity shared-only-smoke lua-test lua-rock-toolchain-override-check lua-cli-smoke lua-cli-clql-parity lua-cli-parity lua-artifact-privacy-regression dependency-cache-privacy-regression valgrind fuzz-smoke install-smoke clql-smoke clql-selector-parity clql-mutation-parity package-verify sdk-parity-gate direct-perf-gate direct-callback-whitespace direct-live-heap format-check
+TEST_ALL_GATES ?= $(LQL_STANDARD_GATES)
 
 help:
 	@printf '%s\n' \
@@ -66,7 +70,7 @@ help:
 	  'make clql-mutation-parity compare clql mutation output against Go lql' \
 	  'make package       build host liblql SDK and checksum manifest' \
 	  'make package-clql  build host static clql runtime archive and append checksum' \
-	  'make package-source build source archive and append checksum manifest' \
+  'make package-source rehearse the source archive under build/package-source-rehearsal' \
 	  'make package-source-smoke verify source archive from checksum manifest' \
 	  'make source-manifest-exactness verify source archive payload matches RELEASE_MANIFEST' \
 		  'make package-checksums verify the release checksum manifest' \
@@ -166,8 +170,11 @@ build-debug:
 build-release: deps-debug
 	@cd -P . && cmake --preset release && cmake --build --preset release
 
-build-debug-lua: build-release
+.PHONY: prepare-native-sdk
+prepare-native-sdk: build-release
 	@sh scripts/install_lua_sdk.sh build/release build/lua-sdk
+
+build-debug-lua: prepare-native-sdk
 	@cd -P . && cmake --preset debug-lua && \
 	  cmake --build --preset debug-lua --target lql_lua_core lql_lua_runner lql_lua_fault_test
 	@scripts/check_lua_symbols.sh build/debug-lua/lua/lql/core.so build/debug-lua
@@ -198,7 +205,7 @@ cross-test:
 	@sh scripts/cross_test.sh
 
 lua-test: build-debug-lua
-	@ctest --test-dir build/debug-lua -R '^lql.lua.' --stop-on-failure --output-on-failure --no-tests=error
+	@cd -P . && ctest --preset debug-lua
 
 lua-rock: build-debug-lua
 	@sh scripts/build_lua_rock.sh
@@ -232,10 +239,10 @@ lua-env:
 	@printf "export LQL_LUA_SDK_PREFIX='%s/build/lua-sdk'\n" "$$(pwd -P)"
 
 release-lua-artifacts:
-	@sh scripts/package_lua.sh
+	@LQL_PACKAGE_CHECKSUM_MODE=reset LQL_DIST_DIR="$(LQL_LUA_REHEARSAL_DIR)" sh scripts/package_lua.sh
 
 lua-artifact-smoke: build-debug-lua release-lua-artifacts
-	@sh scripts/package-verify.sh lua
+	@LQL_DIST_DIR="$(LQL_LUA_REHEARSAL_DIR)" sh scripts/package-verify.sh lua
 
 lua-artifact-privacy-regression:
 	@sh scripts/check_lua_artifact_privacy_regression.sh
@@ -248,9 +255,8 @@ fuzz-smoke:
 
 fuzz: fuzz-smoke
 
-install-smoke: build-release lifecycle-test-configure
-	@CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install build/release --prefix build/install-smoke
-	@ctest --test-dir build/lifecycle-check -L packaging --stop-on-failure --output-on-failure --no-tests=error
+install-smoke: prepare-native-sdk lifecycle-test-configure
+	@LQL_INSTALL_PREFIX=build/lua-sdk ctest --test-dir build/lifecycle-check -L packaging --stop-on-failure --output-on-failure --no-tests=error
 
 clql-smoke: build-release reference-lql cli-parity-driver
 	@LQL_GO_CLI_PATH=build/reference-lql sh scripts/check_clql_smoke.sh
@@ -269,13 +275,13 @@ package-clql: package
 	@LQL_BINARY_PACKAGE_DIR="$(LQL_BINARY_PACKAGE_DIR)" sh scripts/package.sh x86_64-linux-gnu binary cli
 
 package-source:
-	@sh scripts/stage_release_sources.sh
+	@LQL_PACKAGE_CHECKSUM_MODE=reset LQL_DIST_DIR="$(LQL_SOURCE_REHEARSAL_DIR)" sh scripts/stage_release_sources.sh
 
-package-source-smoke:
-	@sh scripts/test_release_from_source.sh
+package-source-smoke: package-source
+	@LQL_DIST_DIR="$(LQL_SOURCE_REHEARSAL_DIR)" sh scripts/package-verify.sh source
 
 source-manifest-exactness: package-source
-	@sh scripts/check_source_manifest_exactness.sh
+	@LQL_DIST_DIR="$(LQL_SOURCE_REHEARSAL_DIR)" sh scripts/check_source_manifest_exactness.sh
 
 package-checksums:
 	@sh scripts/package-verify.sh checksums
@@ -287,7 +293,7 @@ package-qemu-smoke:
 	@sh scripts/package-verify.sh qemu
 
 release-upload-list:
-	@sh scripts/print_release_uploads.sh
+	@sh scripts/print_release_uploads.sh --complete
 
 verify-release-archives:
 	@sh scripts/verify_release_artifacts.sh
@@ -295,12 +301,16 @@ verify-release-archives:
 verify-release-privacy:
 	@sh scripts/verify_release_privacy.sh
 
-release-matrix: build-debug-lua
+.PHONY: release-matrix-inputs
+release-matrix-inputs:
+	@sh scripts/package_matrix.sh --check-inputs
+
+release-matrix: release-matrix-inputs build-debug-lua
 	@sh scripts/run_linux_release_matrix.sh
 
 # The matrix supplies binary artifact proof and source reconstruction supplies
 # the native Release suite. The version contract runs before this proof graph.
-release-pipeline: full-release-targets check-test-all-gates $(filter-out package-verify lifecycle-version-contract test-release,$(TEST_ALL_GATES)) direct-parity-matrix release-matrix
+release-pipeline: full-release-targets $(filter-out package-verify lifecycle-version-contract test-release,$(LQL_STANDARD_GATES)) direct-parity-matrix release-matrix
 
 prerelease: full-release-targets lifecycle-version-contract release-pipeline
 

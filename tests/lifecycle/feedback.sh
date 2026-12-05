@@ -26,7 +26,7 @@ STEP
 for script in check_owned_path.sh build.sh deps.sh check_lua_symbols.sh install_lua_sdk.sh \
   check_lifecycle_version_contract.sh \
   check_development_runtime.sh check_valgrind.sh check_direct_parity_smoke.sh \
-  check_direct_perf_gate.sh check_direct_parity_matrix.sh package.sh \
+  check_direct_perf_gate.sh check_direct_parity_matrix.sh package.sh package_matrix.sh \
   package-verify.sh run_linux_release_matrix.sh; do
   cp "$work/step" "$checkout/scripts/$script"
   chmod +x "$checkout/scripts/$script"
@@ -50,9 +50,10 @@ grep -Fx 'signature preflight has temporary storage' "$work/release.log" >/dev/n
   fail 'release preflight lacked temporary storage in a fresh checkout'
 
 gates='ctest-contract test test-release musl-stack-check development-runtime-check valgrind sdk-parity-gate direct-perf-gate package-verify'
+sed -i "s/^override LQL_STANDARD_GATES := .*/override LQL_STANDARD_GATES := $gates/" "$checkout/Makefile"
 run_graph() {
   : >"$TRACE"
-  make --no-print-directory -C "$checkout" prerelease TEST_ALL_GATES="$gates" \
+  make --no-print-directory -C "$checkout" prerelease TEST_ALL_GATES=test-release \
     >"$work/make.log" 2>&1
 }
 count() { awk -v step="$1" '$1 == step { n++ } END { print n+0 }' "$TRACE"; }
@@ -144,6 +145,7 @@ for paths in 'dist dist' 'dist build/release-link' 'dist build/package/rehearsal
   [[ $(count package.sh) == 0 ]] || fail 'staged packages before rejecting overlap'
 done
 cp "$root/scripts/check_owned_path.sh" "$checkout/scripts/"
+cp "$root/scripts/"{package_matrix.sh,package_source.sh,package_lua.sh} "$checkout/scripts/"
 (
   cd "$checkout"
   root=$checkout
@@ -212,6 +214,49 @@ cp "$root/scripts/check_owned_path.sh" "$checkout/scripts/"
     fail 'binary verification left scratch after failure'
   printf 'release artifact\n' >"dist/$sdk"
   (cd dist && sha256sum "$sdk" >liblql-0.4.1-CHECKSUMS)
+  if LQL_RELEASE_TARGETS=x86_64-linux-gnu sh scripts/package_matrix.sh >"$work/overlap.log" 2>&1; then
+    fail 'selected matrix accepted release dist'
+  fi
+  grep -Fq 'selected targets need a dedicated LQL_DIST_DIR' "$work/overlap.log" ||
+    fail 'missing diagnostic for selected matrix output'
+  for targets in 'x86_64-linux-gnu unknown' 'x86_64-linux-gnu x86_64-linux-gnu'; do
+    if LQL_DIST_DIR=build/selected LQL_RELEASE_TARGETS="$targets" \
+      sh scripts/package_matrix.sh >"$work/overlap.log" 2>&1; then
+      fail "accepted invalid matrix targets: $targets"
+    fi
+    grep -Eq 'unknown target|repeated target' "$work/overlap.log" || fail 'missing target diagnostic'
+    [[ ! -e build/selected ]] || fail 'matrix created outputs before rejecting its targets'
+  done
+  LQL_DIST_DIR=build/selected LQL_RELEASE_TARGETS=x86_64-linux-gnu \
+    sh scripts/package_matrix.sh --check-inputs
+  [[ ! -e build/selected ]] || fail 'matrix input check created outputs'
+  for product in SOURCE LUA; do
+    if env LQL_DIST_DIR=build/selected "LQL_${product}_PACKAGE_BUILD_DIR=build/selected" \
+      sh "scripts/package_${product,,}.sh" >"$work/overlap.log" 2>&1; then
+      fail "accepted $product package scratch in dist"
+    fi
+    grep -Fq 'scratch overlaps package output' "$work/overlap.log" ||
+      fail "missing $product package scratch diagnostic"
+    if LQL_DIST_DIR=dist sh "scripts/package_${product,,}.sh" >"$work/overlap.log" 2>&1; then
+      fail "standalone $product packaging accepted release dist"
+    fi
+    grep -Fq 'standalone source packaging requires LQL_DIST_DIR under build/' "$work/overlap.log" ||
+      fail "missing $product rehearsal diagnostic"
+    mkdir -p build/foreign-output
+    cp "dist/$sdk" "build/foreign-output/$sdk"
+    if LQL_DIST_DIR=build/foreign-output sh "scripts/package_${product,,}.sh" >"$work/overlap.log" 2>&1; then
+      fail "standalone $product packaging accepted another product's output"
+    fi
+    grep -Fq 'rehearsal contains an unowned artifact' "$work/overlap.log" ||
+      fail "missing $product output ownership diagnostic"
+    cmp "dist/$sdk" "build/foreign-output/$sdk" || fail 'rehearsal changed an unowned archive'
+  done
+  if sh scripts/print_release_uploads.sh --complete >"$work/overlap.log" 2>&1; then
+    fail 'partial inventory accepted for release upload'
+  fi
+  grep -Fq 'expected the complete release artifact set' "$work/overlap.log" ||
+    fail 'missing diagnostic for partial upload inventory'
+  (cd dist && sha256sum -c liblql-0.4.1-CHECKSUMS) >/dev/null
   mkdir -p build/rehearsal/verify/previous-release
   cp "dist/$sdk" dist/liblql-0.4.1-CHECKSUMS build/rehearsal/verify/previous-release/
   if sh scripts/package_verify.sh binary >"$work/overlap.log" 2>&1; then

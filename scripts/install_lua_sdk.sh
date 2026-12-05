@@ -14,6 +14,12 @@ case "$root/build/tmp/" in
   "$prefix/"*) printf 'Lua SDK: output contains its staging directory: %s\n' "$prefix" >&2; exit 1 ;;
 esac
 
+if [ ! -f "$build_dir/check-sdk-stage.cmake" ]; then
+  printf 'Lua SDK: configure the SDK producer before staging: %s\n' "$build_dir" >&2
+  exit 1
+fi
+cmake -P "$build_dir/check-sdk-stage.cmake"
+
 mkdir -p "$root/build/tmp"
 stage=$(mktemp -d "$root/build/tmp/lua-sdk-install.XXXXXXXX")
 cleanup() {

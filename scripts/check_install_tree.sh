@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-prefix=${LQL_INSTALL_PREFIX:-build/install-smoke}
+prefix=${LQL_INSTALL_PREFIX:-build/lua-sdk}
 work=${LQL_INSTALL_CONSUMER_DIR:-build/install-consumer}
 prefix_abs=$(CDPATH= cd -- "$prefix" && pwd -P)
 
@@ -46,7 +46,10 @@ if [ ! -x "$cc" ]; then
   exit 1
 fi
 
-sh scripts/remove_path.sh "$work"
+sh scripts/check_owned_path.sh --no-symlinks "$work"
+mkdir -p "$work"
+work=$(mktemp -d "$work/run.XXXXXXXX")
+trap 'sh scripts/remove_path.sh "$work"' EXIT
 mkdir -p "$work/cmake" "$work/pkgconfig"
 
 cat >"$work/smoke.c" <<'SMOKE'

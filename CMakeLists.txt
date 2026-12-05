@@ -409,6 +409,30 @@ if(LQL_BUILD_LUA)
   endif()
 endif()
 
+# Managed SDK staging requires a relocatable install tree. Generate the check
+# from the effective GNUInstallDirs values also used by the install rules.
+set(lql_sdk_stage_error "")
+if(NOT LQL_INSTALL OR NOT LQL_BUILD_SHARED)
+  set(lql_sdk_stage_error "Configure with LQL_INSTALL and LQL_BUILD_SHARED enabled")
+else()
+  set(lql_sdk_destinations INCLUDEDIR LIBDIR DATADIR)
+  if(WIN32)
+    list(APPEND lql_sdk_destinations BINDIR)
+  endif()
+  foreach(kind IN LISTS lql_sdk_destinations)
+    set(destination "${CMAKE_INSTALL_${kind}}")
+    cmake_path(NORMAL_PATH destination OUTPUT_VARIABLE normalized)
+    if(IS_ABSOLUTE "${destination}" OR normalized MATCHES "^[.][.](/|$)")
+      string(APPEND lql_sdk_stage_error " CMAKE_INSTALL_${kind}")
+    endif()
+  endforeach()
+  if(lql_sdk_stage_error)
+    string(PREPEND lql_sdk_stage_error "SDK destinations must stay relative to the install prefix. Fix:")
+  endif()
+endif()
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/check-sdk-stage.cmake" CONTENT
+  "if(NOT \"${lql_sdk_stage_error}\" STREQUAL \"\")\n  message(FATAL_ERROR \"${lql_sdk_stage_error}\")\nendif()\n")
+
 if(LQL_INSTALL)
   install(DIRECTORY include/lql
           DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
