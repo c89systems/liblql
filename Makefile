@@ -119,7 +119,7 @@ toolchain-check: lifecycle-test-configure
 
 .PHONY: lifecycle-test-configure
 lifecycle-test-configure: | lifecycle-workspace
-	@cmake -S tests/lifecycle -B build/lifecycle-check
+	@cd -P . && cmake -S tests/lifecycle -B build/lifecycle-check
 
 toolchain-policy-check:
 	@sh scripts/check_toolchain_policy.sh
@@ -164,13 +164,12 @@ build-debug:
 	@sh scripts/build.sh
 
 build-release: deps-debug
-	@cmake --preset release
-	@cmake --build --preset release
+	@cd -P . && cmake --preset release && cmake --build --preset release
 
 build-debug-lua: build-release
 	@sh scripts/install_lua_sdk.sh build/release build/lua-sdk
-	@cmake --preset debug-lua
-	@cmake --build --preset debug-lua --target lql_lua_core lql_lua_runner lql_lua_fault_test
+	@cd -P . && cmake --preset debug-lua && \
+	  cmake --build --preset debug-lua --target lql_lua_core lql_lua_runner lql_lua_fault_test
 	@scripts/check_lua_symbols.sh build/debug-lua/lua/lql/core.so build/debug-lua
 
 test: build-debug
@@ -212,8 +211,7 @@ lua-cli-smoke: lua-rock
 	@sh scripts/check_lua_cli_smoke.sh
 
 cli-parity-driver:
-	@cmake -S tests/cli-parity -B build/cli-parity -G Ninja
-	@cmake --build build/cli-parity
+	@cd -P . && cmake -S tests/cli-parity -B build/cli-parity -G Ninja && cmake --build build/cli-parity
 
 cli-parity-contract: cli-parity-driver
 	@ctest --test-dir build/cli-parity -R '^cli\.(EmptySelection|LuaChildEnvironment)$$' --stop-on-failure --output-on-failure --no-tests=error

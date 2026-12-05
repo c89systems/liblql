@@ -60,7 +60,7 @@ lql_paths_overlap() {
   return 1
 }
 
-lql_reset_package_workspace() (
+lql_check_package_workspace() (
   workspace=$(realpath -m -- "$1")
   sh "$root/scripts/check_owned_path.sh" --no-symlinks "$1" || exit 1
   if [ -d "$workspace" ]; then
@@ -71,8 +71,12 @@ lql_reset_package_workspace() (
       exit 1
     fi
   fi
-  sh "$root/scripts/remove_path.sh" "$1"
 )
+
+lql_reset_package_workspace() {
+  lql_check_package_workspace "$1" || return 1
+  sh "$root/scripts/remove_path.sh" "$1"
+}
 
 lql_binary_owns() {
   [ -n "$binary_manifest" ] &&

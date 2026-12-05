@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 tree=${LQL_LUAROCKS_TREE:-$root/build/luarocks}
 sdk_prefix=${LQL_LUA_SDK_PREFIX:-$root/build/lua-sdk}
 runner_build=${LQL_LUA_RUNNER_BUILD_DIR:-$root/build/lua-rock-check-runner}
@@ -19,7 +19,7 @@ if [ ! -f "$sdk_prefix/lib/liblql.so.0" ]; then
     "$sdk_prefix" >&2
   exit 1
 fi
-sdk_prefix=$(CDPATH= cd -- "$sdk_prefix" && pwd)
+sdk_prefix=$(CDPATH= cd -- "$sdk_prefix" && pwd -P)
 tools=$("$root/scripts/discover_target_tools.sh" "$root/build/release" x86_64-linux-gnu)
 readelf_tool=$(printf '%s\n' "$tools" | sed -n 's/^READELF=//p')
 nm_tool=$(printf '%s\n' "$tools" | sed -n 's/^NM=//p')

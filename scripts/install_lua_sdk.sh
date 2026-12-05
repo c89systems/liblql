@@ -60,8 +60,10 @@ elif [ -e "$prefix" ]; then
         share/doc/liblql/LICENSE|share/doc/liblql/README.md|\
         share/doc/liblql/docs/liblql-self-contained-execution-spec.md|\
         lib/cmake/liblql/liblqlConfig.cmake|lib/cmake/liblql/liblqlConfigVersion.cmake|\
-        lib/cmake/liblql/liblqlTargets.cmake|lib/cmake/liblql/liblqlTargets-*.cmake|\
-        lib/pkgconfig/liblql.pc|lib/liblql.a|lib/liblql.so|lib/liblql.so.[0-9]*)
+        lib/cmake/liblql/liblqlTargets.cmake|lib/cmake/liblql/liblqlTargets-release.cmake|\
+        lib/cmake/liblql/liblqlTargets-debug.cmake|lib/cmake/liblql/liblqlTargets-relwithdebinfo.cmake|\
+        lib/cmake/liblql/liblqlTargets-minsizerel.cmake|lib/cmake/liblql/liblqlTargets-noconfig.cmake|\
+        lib/pkgconfig/liblql.pc|lib/liblql.a|lib/liblql.so|lib/liblql.so.0)
           { [ -f "$path" ] || [ -L "$path" ]; } && continue ;;
       esac
       printf "Lua SDK: unexpected entry in installation prefix: %s\n" "$path" >&2

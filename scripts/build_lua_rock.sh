@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 sdk_prefix=${LQL_LUA_SDK_PREFIX:-$root/build/lua-sdk}
 tree=${LQL_LUAROCKS_TREE:-$root/build/luarocks}
 sh "$root/scripts/check_owned_path.sh" "$sdk_prefix" "$tree"
@@ -42,9 +42,11 @@ fi
 # Make prepares the SDK and runner once for all dependent checks. Only a
 # caller-selected SDK prefix needs a separate install of those same bytes.
 sh "$root/scripts/remove_path.sh" "$tree" "$rockspec_dir" "$source_dir"
-if [ "$(realpath -m -- "$sdk_prefix")" != "$root/build/lua-sdk" ]; then
+physical_sdk=$(realpath -m -- "$sdk_prefix")
+if [ "$physical_sdk" != "$root/build/lua-sdk" ]; then
   sh "$root/scripts/install_lua_sdk.sh" "$root/build/release" "$sdk_prefix"
 fi
+sdk_prefix=$physical_sdk
 
 if [ ! -f "$version_header" ]; then
   printf 'lua-rock: missing generated version header: %s\n' "$version_header" >&2

@@ -1,7 +1,8 @@
 #!/bin/sh
 set -eu
 
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+sh "$root/scripts/check_owned_path.sh" --no-symlinks "$root/build/tmp"
 mkdir -p "$root/build/tmp"
 cd "$root"
 
@@ -9,6 +10,19 @@ project=liblql
 target_arg=${1:-all}
 case "$target_arg" in archives|privacy) target_arg=all ;; esac
 . scripts/package_output.sh
+expected_uploads=
+actual_uploads=
+verification_run=
+cleanup() {
+  if [ -n "$expected_uploads" ]; then
+    rm -f -- "$expected_uploads" "$actual_uploads"
+  fi
+  if [ -n "$verification_run" ]; then
+    sh scripts/remove_path.sh "$verification_run"
+  fi
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 if [ "$target_arg" = binary ]; then
   lql_package_output binary
   work=$dist_dir/verify
@@ -91,7 +105,6 @@ fi
 if [ "$target_arg" != binary ]; then
   expected_uploads=$(mktemp "$root/build/tmp/liblql-release-uploads.XXXXXX")
   actual_uploads=$(mktemp "$root/build/tmp/liblql-release-uploads.XXXXXX")
-  trap 'rm -f "$expected_uploads" "$actual_uploads"' EXIT HUP INT TERM
   {
     printf '%s\n' "$manifest"
     printf '%s\n' "$listed" | sed "s#^#$dist_dir/#"
@@ -109,8 +122,11 @@ if [ "$target_arg" = checksums ]; then
   exit 0
 fi
 
-lql_reset_package_workspace "$work"
+lql_check_package_workspace "$work"
 work=$(realpath -m -- "$work")
+mkdir -p "$work"
+verification_run=$(mktemp -d "$work/run.XXXXXXXX")
+work=$verification_run
 mkdir -p "$work/extract"
 
 verify_privacy() {

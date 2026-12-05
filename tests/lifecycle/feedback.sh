@@ -200,6 +200,16 @@ cp "$root/scripts/check_owned_path.sh" "$checkout/scripts/"
     fail 'release output overwrote an earlier rehearsal'
   fi
   (cd build/rehearsal && sha256sum -c "${checksums##*/}") >/dev/null
+  mkdir "$dist_dir/verify"
+  printf 'locally maintained\n' >"$dist_dir/verify/notes.txt"
+  if sh scripts/package_verify.sh binary >"$work/overlap.log" 2>&1; then
+    fail 'verified an SDK-only manifest as a complete binary rehearsal'
+  fi
+  grep -Fq 'binary rehearsal requires exactly the native SDK and CLI' "$work/overlap.log" ||
+    fail 'binary verification did not reach the inventory check'
+  grep -Fxq 'locally maintained' "$dist_dir/verify/notes.txt" || fail 'binary verification removed unrelated notes'
+  [[ -z $(find "$dist_dir/verify" -maxdepth 1 -name 'run.*' -print) ]] ||
+    fail 'binary verification left scratch after failure'
   printf 'release artifact\n' >"dist/$sdk"
   (cd dist && sha256sum "$sdk" >liblql-0.4.1-CHECKSUMS)
   mkdir -p build/rehearsal/verify/previous-release

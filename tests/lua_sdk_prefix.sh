@@ -9,14 +9,26 @@ cd "$root"
 # Exercise the public Make entrypoint with distinct owned SDK installations.
 # An explicitly selected runner still has to match; automatic reuse must pick
 # the prepared default runner or build a runner for the alternate installation.
+ln -s "$root" "$work/checkout-alias"
 for selected in alternate-one alternate-two default; do
-  if [[ "$selected" == default ]]; then sdk=$root/build/lua-sdk; else sdk=$work/$selected; fi
+  if [[ "$selected" == default ]]; then
+    sdk=$root/build/lua-sdk
+    sdk_override=
+    checkout=$work/checkout-alias
+  else
+    sdk=$work/$selected
+    sdk_override=$sdk
+    checkout=$root
+  fi
   config=$sdk/lib/cmake/liblql/liblqlConfig.cmake
   mkdir -p "$(dirname -- "$config")"
   ln -sf "$root/build/release/liblqlConfig.cmake" "$config"
-  env -u LQL_LUA_RUNNER LQL_LUA_SDK_PREFIX="$sdk" \
-    LQL_LUAROCKS_TREE="$work/rock" LQL_LUA_RUNNER_BUILD_DIR="$work/runner" \
-    make --no-print-directory lua-rock >"$work/$selected.log" 2>&1 || {
+  (
+    cd -L "$checkout"
+    env -u LQL_LUA_RUNNER LQL_LUA_SDK_PREFIX="$sdk_override" \
+      LQL_LUAROCKS_TREE="$work/rock" LQL_LUA_RUNNER_BUILD_DIR="$work/runner" \
+      make --no-print-directory lua-rock
+  ) >"$work/$selected.log" 2>&1 || {
       cat "$work/$selected.log"; fail "$selected SDK failed";
     }
   grep -Fx 'lua-rock: installed rock smoke passed' "$work/$selected.log"
@@ -151,7 +163,7 @@ LQL_LUAROCKS_TREE="$work/rock" LQL_LUA_RUNNER="$work/check-stack-env" \
 
 # A shared-only refresh must retire an earlier SDK's static exports and bytes.
 exports=$multiarch_sdk/$multiarch/cmake/liblql
-cp "$exports/liblqlTargets-release.cmake" "$exports/liblqlTargets-obsolete.cmake"
+cp "$exports/liblqlTargets-release.cmake" "$exports/liblqlTargets-debug.cmake"
 touch "$multiarch_sdk/unrelated"
 if sh scripts/install_lua_sdk.sh "$work/multiarch-build" "$multiarch_sdk" \
   >"$work/refresh.log" 2>&1; then
@@ -160,7 +172,7 @@ fi
 grep -Fq 'unexpected entry in installation prefix' "$work/refresh.log" || {
   cat "$work/refresh.log"; fail 'refresh failed before validating payload ownership';
 }
-[[ -f "$multiarch_sdk/unrelated" && -f "$exports/liblqlTargets-obsolete.cmake" ]] ||
+[[ -f "$multiarch_sdk/unrelated" && -f "$exports/liblqlTargets-debug.cmake" ]] ||
   fail 'a rejected SDK refresh changed the prefix'
 sh scripts/remove_path.sh "$multiarch_sdk/unrelated"
 cmake -S "$root" -B "$work/multiarch-build" -DLQL_BUILD_STATIC=OFF \
@@ -170,7 +182,7 @@ sh scripts/install_lua_sdk.sh "$work/multiarch-build" "$multiarch_sdk" \
   >>"$work/refresh.log" 2>&1 &&
 cmake -S "$root" -B "$work/runner" -DLQL_LUA_SDK_PREFIX="$multiarch_sdk" \
   >>"$work/refresh.log" 2>&1 || { cat "$work/refresh.log"; fail 'shared-only SDK refresh failed'; }
-[[ ! -e "$exports/liblqlTargets-obsolete.cmake" && ! -e "$multiarch_sdk/$multiarch/liblql.a" ]] ||
+[[ ! -e "$exports/liblqlTargets-debug.cmake" && ! -e "$multiarch_sdk/$multiarch/liblql.a" ]] ||
   fail 'shared-only refresh retained static payloads'
 
 cmake -S "$root" -B "$work/multiarch-build" -DCMAKE_INSTALL_LIBDIR="$work/displaced-lib" \
@@ -197,7 +209,8 @@ sh scripts/install_lua_sdk.sh "$work/multiarch-build" "$work/dot-sdk" \
 legacy_sdk=$work/legacy-sdk
 cp -a "$root/build/lua-sdk" "$legacy_sdk"
 sh scripts/remove_path.sh "$legacy_sdk/.liblql-sdk-files"
-for extra in include/lql/local-extension.h lib/cmake/liblql/local.cmake share/doc/liblql/local.md; do
+for extra in include/lql/local-extension.h lib/liblql.so.0.backup \
+  lib/cmake/liblql/liblqlTargets-local.cmake share/doc/liblql/local.md; do
   printf 'locally maintained\n' >"$legacy_sdk/$extra"
   if sh scripts/install_lua_sdk.sh "$root/build/release" "$legacy_sdk" \
     >"$work/legacy-sdk.log" 2>&1; then
