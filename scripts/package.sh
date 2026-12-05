@@ -11,8 +11,8 @@ if [ "$scope" = binary ] && [ "$target" != x86_64-linux-gnu ]; then
   printf 'binary rehearsal: expected native target x86_64-linux-gnu, got %s\n' "$target" >&2
   exit 1
 fi
-case "$products" in
-  sdk|sdk-and-cli) ;;
+case "$scope:$products" in
+  *:sdk|*:sdk-and-cli|binary:cli) ;;
   *) printf 'package: unknown product selection: %s\n' "$products" >&2; exit 1 ;;
 esac
 project=liblql
@@ -31,20 +31,22 @@ case "$target" in
   arm64-apple-darwin) build_testing=ON ;;
 esac
 
-sh scripts/deps.sh "$target" >/dev/null
-cmake --preset "$preset" \
-  -DBUILD_TESTING="$build_testing" \
-  -DLQL_BUILD_STATIC=ON \
-  -DLQL_BUILD_SHARED=ON \
-  -DLQL_BUILD_BINARY=ON \
-  -DLQL_CLQL_STATIC=ON \
-  -DLQL_BUILD_DIRECT_PROBE=OFF \
-  -DLQL_INSTALL=ON \
-  -DCMAKE_INSTALL_BINDIR:PATH=bin \
-  -DCMAKE_INSTALL_LIBDIR:PATH=lib \
-  -DCMAKE_INSTALL_INCLUDEDIR:PATH=include \
-  -DCMAKE_INSTALL_DATADIR:PATH=share
-cmake --build --preset "$preset"
+if [ "$products" != cli ]; then
+  sh scripts/deps.sh "$target" >/dev/null
+  cmake --preset "$preset" \
+    -DBUILD_TESTING="$build_testing" \
+    -DLQL_BUILD_STATIC=ON \
+    -DLQL_BUILD_SHARED=ON \
+    -DLQL_BUILD_BINARY=ON \
+    -DLQL_CLQL_STATIC=ON \
+    -DLQL_BUILD_DIRECT_PROBE=OFF \
+    -DLQL_INSTALL=ON \
+    -DCMAKE_INSTALL_BINDIR:PATH=bin \
+    -DCMAKE_INSTALL_LIBDIR:PATH=lib \
+    -DCMAKE_INSTALL_INCLUDEDIR:PATH=include \
+    -DCMAKE_INSTALL_DATADIR:PATH=share
+  cmake --build --preset "$preset"
+fi
 if [ ! -f "$version_header" ]; then
   printf 'package: missing generated version header: %s\n' "$version_header" >&2
   exit 1
@@ -60,24 +62,30 @@ stage=$package_stage/$root_name
 archive=$dist_dir/$root_name.tar.gz
 checksums=$dist_dir/$project-$version-$checksum_suffix
 
-lql_reset_package_workspace "$stage"
-mkdir -p "$dist_dir" "$(dirname "$stage")"
-if [ "$checksum_suffix" = BINARY-SHA256 ]; then
-  lql_reset_binary_inventory
-elif [ "$checksum_mode" != "append" ]; then
-  sh scripts/remove_path.sh "$dist_dir"/$project-*.tar.gz \
-    "$dist_dir"/clql-*.tar.gz \
-    "$dist_dir"/$project-*-1.rockspec \
-    "$dist_dir"/$project-*-1.src.rock \
-    "$dist_dir"/$project-*-CHECKSUMS
+if [ "$products" = cli ]; then
+  if [ "$binary_manifest" != "$checksums" ] || [ ! -f "$archive" ] ||
+     ! lql_binary_owns "$root_name.tar.gz"; then
+    printf '%s\n' 'binary rehearsal: build and stage the SDK before appending the CLI' >&2
+    exit 1
+  fi
+else
+  lql_reset_package_workspace "$stage"
+  mkdir -p "$dist_dir" "$(dirname "$stage")"
+  if [ "$checksum_suffix" = BINARY-SHA256 ]; then
+    lql_reset_binary_inventory
+  elif [ "$checksum_mode" != "append" ]; then
+    sh scripts/remove_path.sh "$dist_dir"/$project-*.tar.gz \
+      "$dist_dir"/clql-*.tar.gz \
+      "$dist_dir"/$project-*-1.rockspec \
+      "$dist_dir"/$project-*-1.src.rock \
+      "$dist_dir"/$project-*-CHECKSUMS
+  fi
+  CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install "$build_dir" --prefix "$stage"
+  lql_write_package "$archive" "$checksums" "$root_name" "$checksum_mode"
+  printf 'package: wrote %s and %s\n' "$archive" "$checksums"
 fi
-CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install "$build_dir" --prefix "$stage"
 
-lql_write_package "$archive" "$checksums" "$root_name" "$checksum_mode"
-
-printf 'package: wrote %s and %s\n' "$archive" "$checksums"
-
-if [ "$products" = sdk-and-cli ]; then
+if [ "$products" != sdk ]; then
   root_name=clql-$version-$target
   stage=$package_stage/$root_name
   archive=$dist_dir/$root_name.tar.gz

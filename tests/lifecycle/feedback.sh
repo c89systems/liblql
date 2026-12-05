@@ -109,15 +109,25 @@ make --no-print-directory -C "$checkout" package-verify \
   LQL_DIST_DIR=dist LQL_BINARY_PACKAGE_DIR=build/rehearsal-link >"$work/make.log" 2>&1 || {
   cat "$work/make.log"; fail 'binary rehearsal failed';
 }
-for step in package.sh package-verify.sh; do
-  once "$step"
-done
+once package-verify.sh
+[[ $(count package.sh) == 2 ]] || fail 'binary rehearsal did not stage the SDK and CLI once each'
 grep -Fx 'package-verify.sh binary' "$TRACE" >/dev/null || fail 'missing binary manifest scope'
-grep -Fx 'package.sh x86_64-linux-gnu binary sdk-and-cli' "$TRACE" >/dev/null ||
-  fail 'binary rehearsal did not prepare and stage both packages together'
-[[ $(grep -Fxc "package-output $checkout/build/rehearsal BINARY-SHA256" "$TRACE") == 2 ]] ||
+expected_packages=$'package.sh x86_64-linux-gnu binary\npackage.sh x86_64-linux-gnu binary cli'
+[[ $(grep '^package.sh ' "$TRACE") == "$expected_packages" ]] ||
+  fail 'binary rehearsal did not stage the SDK before appending the CLI'
+[[ $(grep -Fxc "package-output $checkout/build/rehearsal BINARY-SHA256" "$TRACE") == 3 ]] ||
   fail 'binary steps did not share the isolated output and manifest'
 [[ $(count run_linux_release_matrix.sh) == 0 ]] || fail 'binary rehearsal produced a matrix'
+for first in package package-clql; do
+  if [[ "$first" == package ]]; then second=package-clql; else second=package; fi
+  : >"$TRACE"
+  make --no-print-directory -C "$checkout" "$first" "$second" \
+    LQL_BINARY_PACKAGE_DIR=build/rehearsal-link >"$work/make.log" 2>&1 || {
+    cat "$work/make.log"; fail "binary package goals failed in $first order";
+  }
+  [[ $(grep '^package.sh ' "$TRACE") == "$expected_packages" ]] ||
+    fail "binary package goals repeated or reordered SDK staging in $first order"
+done
 mkdir "$checkout/dist"
 ln -s ../dist "$checkout/build/release-link"
 for paths in 'dist dist' 'dist build/release-link' 'dist build/package/rehearsal' \

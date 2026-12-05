@@ -184,4 +184,12 @@ grep -Fq 'staged install did not form a complete SDK prefix' "$work/refresh.log"
 }
 [[ -f "$exports/liblqlConfig.cmake" && -f "$multiarch_sdk/$multiarch/liblql.so.0" ]] ||
   fail 'incomplete staging replaced the working SDK'
+
+cmake -S "$root" -B "$work/multiarch-build" -DCMAKE_INSTALL_LIBDIR=. \
+  >"$work/dot-sdk.log" 2>&1 &&
+sh scripts/install_lua_sdk.sh "$work/multiarch-build" "$work/dot-sdk" \
+  >>"$work/dot-sdk.log" 2>&1 &&
+sh scripts/install_lua_sdk.sh "$work/multiarch-build" "$work/dot-sdk" \
+  >>"$work/dot-sdk.log" 2>&1 || { cat "$work/dot-sdk.log"; fail 'dot-libdir SDK refresh failed'; }
+[[ -f "$work/dot-sdk/liblql.so.0" ]] || fail 'dot-libdir SDK refresh lost the shared library'
 printf '%s\n' 'Lua SDK prefix: alternate runner, matching reuse, mismatch, missing prefix and rooted discovery passed'

@@ -14,9 +14,33 @@ case "$root/build/tmp/" in
   "$prefix/"*) printf 'Lua SDK: output contains its staging directory: %s\n' "$prefix" >&2; exit 1 ;;
 esac
 
+mkdir -p "$root/build/tmp"
+stage=$(mktemp -d "$root/build/tmp/lua-sdk-install.XXXXXXXX")
+cleanup() {
+  if [ -d "$stage/previous" ] && [ ! -e "$prefix" ]; then
+    mv -T -- "$stage/previous" "$prefix" || return
+  fi
+  sh "$root/scripts/remove_path.sh" "$stage"
+}
+trap cleanup EXIT
+inventory=.liblql-sdk-files
+list_sdk_paths() {
+  find "$1" -mindepth 1 -printf '%P\0' >"$stage/paths" || return
+  LC_ALL=C sort -z "$stage/paths"
+}
+
 # An SDK owns its installation prefix. Reject paths with unrelated payloads
 # before discarding old exports, libraries, and links from that installation.
-if [ -e "$prefix" ]; then
+if [ -f "$prefix/$inventory" ] && [ ! -L "$prefix/$inventory" ]; then
+  list_sdk_paths "$prefix" >"$stage/current"
+  LC_ALL=C comm -z -23 "$stage/current" "$prefix/$inventory" >"$stage/unowned"
+  if [ -s "$stage/unowned" ]; then
+    printf 'Lua SDK: unexpected entry in installation prefix: %s\n' "$prefix" >&2
+    tr '\0' '\n' <"$stage/unowned" >&2
+    exit 1
+  fi
+elif [ -e "$prefix" ]; then
+  # Recognize the conventional layouts created before inventories were recorded.
   [ -d "$prefix" ] || { printf 'Lua SDK: expected an installation directory: %s\n' "$prefix" >&2; exit 1; }
   find "$prefix" -mindepth 1 -exec sh -c '
     prefix=$1
@@ -38,15 +62,6 @@ if [ -e "$prefix" ]; then
   ' sh "$prefix" {} +
 fi
 
-mkdir -p "$root/build/tmp"
-stage=$(mktemp -d "$root/build/tmp/lua-sdk-install.XXXXXXXX")
-cleanup() {
-  if [ -d "$stage/previous" ] && [ ! -e "$prefix" ]; then
-    mv -T -- "$stage/previous" "$prefix" || return
-  fi
-  sh "$root/scripts/remove_path.sh" "$stage"
-}
-trap cleanup EXIT
 CMAKE_INSTALL_MODE=COPY DESTDIR="$stage" cmake --install "$build_dir" --prefix /sdk
 version=$(sed -n 's/^#define LQL_VERSION "\(.*\)"/\1/p' "$build_dir/generated/include/lql/version.h")
 libdir=$(sed -n 's/^CMAKE_INSTALL_LIBDIR:[^=]*=//p' "$build_dir/CMakeCache.txt")
@@ -56,6 +71,7 @@ if ! cmake -S "$root/cmake/lua-sdk-check" -B "$stage/check" -G Ninja \
   printf '%s\n' 'Lua SDK: staged install did not form a complete SDK prefix' >&2
   exit 1
 fi
+list_sdk_paths "$stage/sdk" >"$stage/sdk/$inventory"
 mkdir -p "$(dirname -- "$prefix")"
 if [ -d "$prefix" ]; then
   chmod --reference="$prefix" "$stage/sdk"
