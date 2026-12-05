@@ -19,10 +19,11 @@ for selected in alternate-one alternate-two default; do
     sdk=$work/$selected
     sdk_override=$sdk
     checkout=$root
+    config=$sdk/lib/cmake/liblql/liblqlConfig.cmake
+    mkdir -p "$(dirname -- "$config")"
+    ln -s "$root/build/release/liblqlConfig.cmake" "$config"
   fi
   config=$sdk/lib/cmake/liblql/liblqlConfig.cmake
-  mkdir -p "$(dirname -- "$config")"
-  ln -sf "$root/build/release/liblqlConfig.cmake" "$config"
   (
     cd -L "$checkout"
     env -u LQL_LUA_RUNNER LQL_LUA_SDK_PREFIX="$sdk_override" \
@@ -185,19 +186,22 @@ cmake -S "$root" -B "$work/runner" -DLQL_LUA_SDK_PREFIX="$multiarch_sdk" \
 [[ ! -e "$exports/liblqlTargets-debug.cmake" && ! -e "$multiarch_sdk/$multiarch/liblql.a" ]] ||
   fail 'shared-only refresh retained static payloads'
 
-cmake -S "$root" -B "$work/multiarch-build" -DCMAKE_INSTALL_LIBDIR="$work/displaced-lib" \
-  >"$work/refresh.log" 2>&1 || { cat "$work/refresh.log"; fail 'absolute libdir fixture failed'; }
-if sh scripts/install_lua_sdk.sh "$work/multiarch-build" "$multiarch_sdk" \
-  >"$work/refresh.log" 2>&1; then
-  fail 'published an incomplete staged SDK'
-fi
-grep -Fq 'staged install did not form a complete SDK prefix' "$work/refresh.log" || {
-  cat "$work/refresh.log"; fail 'missing diagnostic for incomplete SDK staging';
-}
-[[ -f "$exports/liblqlConfig.cmake" && -f "$multiarch_sdk/$multiarch/liblql.so.0" ]] ||
-  fail 'incomplete staging replaced the working SDK'
+for displaced in LIBDIR DATADIR; do
+  cmake -S "$root" -B "$work/multiarch-build" -DCMAKE_INSTALL_LIBDIR="$multiarch" \
+    -DCMAKE_INSTALL_DATADIR=share "-DCMAKE_INSTALL_$displaced=$work/displaced-$displaced" \
+    >"$work/refresh.log" 2>&1 || { cat "$work/refresh.log"; fail "absolute $displaced fixture failed"; }
+  if sh scripts/install_lua_sdk.sh "$work/multiarch-build" "$multiarch_sdk" \
+    >"$work/refresh.log" 2>&1; then
+    fail "published a staged SDK with displaced $displaced"
+  fi
+  grep -Fq 'CMake staged files outside the SDK prefix' "$work/refresh.log" || {
+    cat "$work/refresh.log"; fail "missing diagnostic for displaced $displaced";
+  }
+  [[ -f "$exports/liblqlConfig.cmake" && -f "$multiarch_sdk/$multiarch/liblql.so.0" &&
+     -f "$multiarch_sdk/share/doc/liblql/LICENSE" ]] || fail 'incomplete staging replaced the working SDK'
+done
 
-cmake -S "$root" -B "$work/multiarch-build" -DCMAKE_INSTALL_LIBDIR=. \
+cmake -S "$root" -B "$work/multiarch-build" -DCMAKE_INSTALL_LIBDIR=. -DCMAKE_INSTALL_DATADIR=share \
   >"$work/dot-sdk.log" 2>&1 &&
 sh scripts/install_lua_sdk.sh "$work/multiarch-build" "$work/dot-sdk" \
   >>"$work/dot-sdk.log" 2>&1 &&

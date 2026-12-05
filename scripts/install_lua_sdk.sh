@@ -72,19 +72,27 @@ elif [ -e "$prefix" ]; then
   ' sh "$prefix" {} +
 fi
 
-CMAKE_INSTALL_MODE=COPY DESTDIR="$stage" cmake --install "$build_dir" --prefix /sdk
+install_root=$stage/install
+staged_sdk=$install_root/sdk
+mkdir "$install_root"
+CMAKE_INSTALL_MODE=COPY DESTDIR="$install_root" cmake --install "$build_dir" --prefix /sdk
+displaced=$(find "$install_root" -mindepth 1 -maxdepth 1 ! -name sdk -print -quit)
+if [ -n "$displaced" ]; then
+  printf 'Lua SDK: CMake staged files outside the SDK prefix: %s\n' "$displaced" >&2
+  exit 1
+fi
 version=$(sed -n 's/^#define LQL_VERSION "\(.*\)"/\1/p' "$build_dir/generated/include/lql/version.h")
 libdir=$(sed -n 's/^CMAKE_INSTALL_LIBDIR:[^=]*=//p' "$build_dir/CMakeCache.txt")
 if ! cmake -S "$root/cmake/lua-sdk-check" -B "$stage/check" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE= -DCMAKE_INSTALL_LIBDIR="$libdir" \
-  -DLQL_LUA_SDK_PREFIX="$stage/sdk" -DLQL_RESOLVED_VERSION="$version"; then
+  -DLQL_LUA_SDK_PREFIX="$staged_sdk" -DLQL_RESOLVED_VERSION="$version"; then
   printf '%s\n' 'Lua SDK: staged install did not form a complete SDK prefix' >&2
   exit 1
 fi
-list_sdk_paths "$stage/sdk" >"$stage/sdk/$inventory"
+list_sdk_paths "$staged_sdk" >"$staged_sdk/$inventory"
 mkdir -p "$(dirname -- "$prefix")"
 if [ -d "$prefix" ]; then
-  chmod --reference="$prefix" "$stage/sdk"
+  chmod --reference="$prefix" "$staged_sdk"
   mv -T -- "$prefix" "$stage/previous"
 fi
-mv -T -- "$stage/sdk" "$prefix"
+mv -T -- "$staged_sdk" "$prefix"
