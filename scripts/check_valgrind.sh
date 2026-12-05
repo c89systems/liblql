@@ -1,6 +1,9 @@
 #!/bin/sh
 set -eu
 
+export LQL_TEST_THREAD_STACK=1
+export GLIBC_TUNABLES=glibc.pthread.stack_cache_size=0
+
 if ! command -v valgrind >/dev/null 2>&1; then
   printf '%s\n' 'valgrind is required for the native Memcheck gate' >&2
   exit 1

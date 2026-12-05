@@ -16,6 +16,7 @@ printf '%s %s\n' "$name" "$*" >>"$TRACE"
 if [ "${FAIL_STEP:-}" = "$name" ]; then exit 63; fi
 STEP
 for script in check_owned_path.sh build.sh deps.sh check_lua_symbols.sh \
+  check_lifecycle_version_contract.sh \
   check_development_runtime.sh check_valgrind.sh check_direct_parity_smoke.sh \
   check_direct_perf_gate.sh check_direct_parity_matrix.sh package.sh \
   package_clql.sh package-verify.sh run_linux_release_matrix.sh; do
@@ -38,10 +39,14 @@ count() { awk -v step="$1" '$1 == step { n++ } END { print n+0 }' "$TRACE"; }
 once() { [[ $(count "$1") == 1 ]] || fail "$1 did not run exactly once"; }
 run_graph || { cat "$work/make.log"; fail 'prerelease graph failed'; }
 for step in build.sh check_development_runtime.sh check_valgrind.sh \
+  check_lifecycle_version_contract.sh \
   check_direct_parity_smoke.sh check_direct_perf_gate.sh \
-  check_direct_parity_matrix.sh package.sh package_clql.sh package-verify.sh \
+  check_direct_parity_matrix.sh \
   run_linux_release_matrix.sh; do
   once "$step"
+done
+for step in package.sh package_clql.sh package-verify.sh; do
+  [[ $(count "$step") == 0 ]] || fail "prerelease duplicated binary proof: $step"
 done
 [[ $(grep -Fc 'cmake --preset release' "$TRACE") == 1 ]] || fail 'release build configured twice'
 [[ $(grep -Fc 'cmake --install build/release --prefix build/lua-sdk' "$TRACE") == 1 ]] || fail 'Lua SDK installed twice'
@@ -52,7 +57,7 @@ for preset in release musl-debug musl-release; do
   [[ $(grep -Fc "ctest --test-dir build/$preset " "$TRACE") == 1 ]] || fail "$preset tests duplicated or omitted"
 done
 previous=0
-for step in check_direct_parity_smoke.sh check_direct_perf_gate.sh package-verify.sh \
+for step in check_lifecycle_version_contract.sh check_direct_parity_smoke.sh check_direct_perf_gate.sh \
   check_direct_parity_matrix.sh run_linux_release_matrix.sh; do
   current=$(awk -v step="$step" '$1 == step { print NR }' "$TRACE")
   (( current > previous )) || fail 'release proof stages ran out of order'
@@ -65,6 +70,15 @@ for step in check_direct_parity_smoke.sh check_direct_parity_matrix.sh; do
   [[ $(count run_linux_release_matrix.sh) == 0 ]] || fail 'packaged after a failed gate'
 done
 unset FAIL_STEP
+: >"$TRACE"
+make --no-print-directory -C "$checkout" package-verify >"$work/make.log" 2>&1 || {
+  cat "$work/make.log"; fail 'binary rehearsal failed';
+}
+for step in package.sh package_clql.sh package-verify.sh; do
+  once "$step"
+done
+grep -Fx 'package-verify.sh binary' "$TRACE" >/dev/null || fail 'missing binary manifest scope'
+[[ $(count run_linux_release_matrix.sh) == 0 ]] || fail 'binary rehearsal produced a matrix'
 
 # Keep every heap scenario, the reused pass, and the eight-repeat sentinel.
 mkdir -p "$checkout/build/direct-probe"

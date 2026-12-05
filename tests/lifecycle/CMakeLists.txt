@@ -5,6 +5,17 @@ get_filename_component(root "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 set(scratch "${root}/build/tmp")
 file(MAKE_DIRECTORY "${scratch}")
 find_program(HOST_BASH bash REQUIRED)
+add_test(NAME lifecycle.clangd COMMAND "${CMAKE_COMMAND}"
+  "-DROOT=${root}" -P "${CMAKE_CURRENT_SOURCE_DIR}/clangd.cmake")
+set_tests_properties(lifecycle.clangd PROPERTIES
+  TIMEOUT 60 LABELS "integration;local")
+foreach(check install_tree pkgconfig_multiarch)
+  add_test(NAME lifecycle.${check}
+    COMMAND sh "${root}/scripts/check_${check}.sh")
+  set_tests_properties(lifecycle.${check} PROPERTIES
+    TIMEOUT 180 RUN_SERIAL TRUE LABELS "packaging;local"
+    WORKING_DIRECTORY "${root}" ENVIRONMENT "TMPDIR=${scratch}")
+endforeach()
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
   add_test(NAME lifecycle.toolchains
     COMMAND "${HOST_BASH}" "${root}/scripts/test-cpkt-toolchain-resolvers.sh")

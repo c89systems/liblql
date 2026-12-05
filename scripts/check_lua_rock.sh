@@ -74,10 +74,7 @@ elif runner_uses_requested_sdk "$root/build/debug-lua/lql_lua_runner"; then
   lua_runner=$root/build/debug-lua/lql_lua_runner
 else
   sh "$root/scripts/check_owned_path.sh" "$runner_build"
-  # This directory may have checked another SDK previously. Refresh the
-  # pkg-config results and resolved library when selecting this installation.
   cmake -S "$root" -B "$runner_build" -G Ninja \
-    -U '*LIBLQL*' -U LQL_LUA_SDK_LIBRARY \
     -DCMAKE_BUILD_TYPE=Debug \
     -DCMAKE_TOOLCHAIN_FILE="$root/cmake/cpkt-toolchain.cmake" \
     -DLQL_TARGET_ID=x86_64-linux-gnu \
@@ -101,6 +98,7 @@ if ! runner_uses_requested_sdk "$lua_runner"; then
 fi
 
 for suite in smoke close; do
+  LQL_TEST_THREAD_STACK=1 GLIBC_TUNABLES=glibc.pthread.stack_cache_size=0 \
   TMPDIR="$root/build/tmp" \
   LUA_PATH="$tree/share/lua/5.5/?.lua;$tree/share/lua/5.5/?/init.lua;;" \
   LUA_CPATH="$tree/lib/lua/5.5/?.so;$tree/lib/lua/5.5/?/core.so;;" \

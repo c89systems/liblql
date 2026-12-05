@@ -62,10 +62,11 @@ case "$1" in
 esac
 GIT
 chmod +x "$work/bin/git"
-env -u LQL_VERSION_OVERRIDE PATH="$work/bin:$PATH" sh "$work/checkout/scripts/check_release_commit.sh" >"$work/release.log" 2>&1
+env -u LQL_VERSION_OVERRIDE -u LQL_RELEASE_TARGETS PATH="$work/bin:$PATH" sh "$work/checkout/scripts/check_release_commit.sh" >"$work/release.log" 2>&1
 for setting in FIXTURE_BRANCH=feature FIXTURE_DIRTY=1 FIXTURE_TAG_TYPE=tag FIXTURE_SIGNATURE=invalid \
-  LQL_VERSION_OVERRIDE=0.0.1 FIXTURE_AMBIGUOUS=1 FIXTURE_SYMBOLIC=1 FIXTURE_TAG_COMMIT=other; do
- if env -u LQL_VERSION_OVERRIDE PATH="$work/bin:$PATH" "$setting" sh "$work/checkout/scripts/check_release_commit.sh" >"$work/release.log" 2>&1; then fail "accepted invalid release: $setting"; fi
+  LQL_VERSION_OVERRIDE=0.0.1 LQL_RELEASE_TARGETS=x86_64-linux-gnu \
+  FIXTURE_AMBIGUOUS=1 FIXTURE_SYMBOLIC=1 FIXTURE_TAG_COMMIT=other; do
+ if env -u LQL_VERSION_OVERRIDE -u LQL_RELEASE_TARGETS PATH="$work/bin:$PATH" "$setting" sh "$work/checkout/scripts/check_release_commit.sh" >"$work/release.log" 2>&1; then fail "accepted invalid release: $setting"; fi
 done
 # Exercise actual archive entrypoints under differing umasks and timestamps.
 for round in one two; do

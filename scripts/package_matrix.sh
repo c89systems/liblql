@@ -24,7 +24,7 @@ mode=reset
 for target in $targets; do
   printf 'package matrix: building %s\n' "$target"
   LQL_PACKAGE_CHECKSUM_MODE=$mode sh scripts/package.sh "$target"
-  LQL_PACKAGE_CHECKSUM_MODE=append sh scripts/package_clql.sh "$target"
+  sh scripts/package_clql.sh "$target"
   mode=append
 done
 

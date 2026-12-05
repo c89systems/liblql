@@ -2,6 +2,9 @@
 # configure time.  This is deliberately private to non-shipped executables:
 # SDK libraries and release binaries must never embed a workstation cache path.
 function(lql_configure_development_runtime target)
+  if(TARGET lql_test_stack)
+    target_link_libraries(${target} PRIVATE "$<$<CONFIG:Debug>:lql_test_stack;Threads::Threads>")
+  endif()
   if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CPKT_SOURCE STREQUAL "bootlin")
     return()
   endif()

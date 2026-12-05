@@ -8,10 +8,17 @@ prefix_abs=$(CDPATH= cd -- "$prefix" && pwd -P)
 if [ ! -f "$prefix/include/lql/lql.h" ] ||
    [ ! -f "$prefix/include/lql/version.h" ] ||
    [ ! -f "$prefix/lib/cmake/liblql/liblqlConfig.cmake" ] ||
+   [ ! -f "$prefix/lib/cmake/liblql/liblqlConfigVersion.cmake" ] ||
    [ ! -f "$prefix/lib/pkgconfig/liblql.pc" ]; then
   printf 'install-tree check: incomplete install prefix: %s\n' "$prefix" >&2
   exit 1
 fi
+version=$(sed -n 's/^#define LQL_VERSION "\(.*\)"/\1/p' "$prefix/include/lql/version.h")
+[ -n "$version" ]
+baseline=${version%.*}
+export PKG_CONFIG_PATH=
+export PKG_CONFIG_LIBDIR="$prefix_abs/lib/pkgconfig"
+export PKG_CONFIG_SYSROOT_DIR=
 
 toolchain_override=OFF
 runtime_loader=
@@ -77,7 +84,11 @@ SMOKE
 cat >"$work/cmake/CMakeLists.txt" <<'CMAKE'
 cmake_minimum_required(VERSION 3.20)
 project(liblql_cmake_consumer C)
-find_package(liblql CONFIG REQUIRED)
+find_package(liblql "${LQL_SMOKE_BASELINE}" CONFIG REQUIRED
+  PATHS "${LQL_SMOKE_PREFIX}" NO_DEFAULT_PATH)
+if(NOT liblql_VERSION STREQUAL LQL_SMOKE_VERSION)
+  message(FATAL_ERROR "SDK version mismatch: found ${liblql_VERSION}, expected ${LQL_SMOKE_VERSION}")
+endif()
 add_executable(consumer ../smoke.c)
 target_link_libraries(consumer PRIVATE liblql::lql_shared)
 if(TARGET liblql::lql_static)
@@ -109,30 +120,56 @@ else()
 endif()
 CMAKE
 
-if [ "$toolchain_override" = ON ]; then
-  cmake -S "$work/cmake" -B "$work/cmake-build" \
-    -G Ninja \
-    -DCMAKE_C_COMPILER="$cc" \
-    -DLQL_SMOKE_PREFIX_LIB="$prefix_abs/lib" \
-    -DLQL_SMOKE_TOOLCHAIN_OVERRIDE=ON \
-    -DCMAKE_PREFIX_PATH="$prefix_abs" >/dev/null
-else
-  cmake -S "$work/cmake" -B "$work/cmake-build" \
-    -G Ninja \
-    -DCMAKE_C_COMPILER="$cc" \
-    -DLQL_SMOKE_DYNAMIC_LOADER="$runtime_loader" \
-    -DLQL_SMOKE_RUNTIME_DIRS="$runtime_dirs" \
-    -DLQL_SMOKE_PREFIX_LIB="$prefix_abs/lib" \
-    -DLQL_SMOKE_TOOLCHAIN_OVERRIDE=OFF \
-    -DCMAKE_PREFIX_PATH="$prefix_abs" >/dev/null
-fi
+cmake -S "$work/cmake" -B "$work/cmake-build" -G Ninja \
+  -DCMAKE_C_COMPILER="$cc" \
+  -DLQL_SMOKE_DYNAMIC_LOADER="$runtime_loader" \
+  -DLQL_SMOKE_RUNTIME_DIRS="$runtime_dirs" \
+  -DLQL_SMOKE_PREFIX="$prefix_abs" \
+  -DLQL_SMOKE_PREFIX_LIB="$prefix_abs/lib" \
+  -DLQL_SMOKE_TOOLCHAIN_OVERRIDE="$toolchain_override" \
+  -DLQL_SMOKE_BASELINE="$baseline" \
+  -DLQL_SMOKE_VERSION="$version" >/dev/null
 cmake --build "$work/cmake-build" >/dev/null
 
-PKG_CONFIG_PATH="$prefix_abs/lib/pkgconfig" pkg-config --exists liblql
-cflags=$(PKG_CONFIG_PATH="$prefix_abs/lib/pkgconfig" pkg-config --cflags liblql)
-libs=$(PKG_CONFIG_PATH="$prefix_abs/lib/pkgconfig" pkg-config --libs liblql)
+mkdir -p "$work/incompatible"
+cat >"$work/incompatible/CMakeLists.txt" <<'CMAKE'
+cmake_minimum_required(VERSION 3.20)
+project(liblql_incompatible_consumer C)
+foreach(version IN LISTS REJECT_VERSIONS)
+  find_package(liblql "${version}" CONFIG QUIET PATHS "${SDK_PREFIX}" NO_DEFAULT_PATH)
+  if(liblql_FOUND)
+    message(FATAL_ERROR "Accepted incompatible SDK version request: ${version}")
+  endif()
+endforeach()
+CMAKE
+patch=${version##*.}
+future=$baseline.$((patch + 1))
+major=${baseline%.*}
+minor=${baseline#*.}
+reject_versions="$future;$((major + 1)).0"
+if [ "$major" -eq 0 ] && [ "$minor" -gt 0 ]; then
+  reject_versions="$reject_versions;0.$((minor - 1))"
+fi
+cmake -S "$work/incompatible" -B "$work/incompatible-build" -G Ninja \
+  -DCMAKE_C_COMPILER="$cc" -DSDK_PREFIX="$prefix_abs" \
+  -DREJECT_VERSIONS="$reject_versions" >/dev/null
+
+test "$(pkg-config --modversion liblql)" = "$version"
+pkg-config --exists "liblql >= $baseline"
+if pkg-config --exists "liblql >= $future"; then
+  printf 'install-tree check: pkg-config accepted a future SDK version %s\n' "$future" >&2
+  exit 1
+fi
+cflags=$(pkg-config --cflags liblql)
+libs=$(pkg-config --libs liblql)
 "$cc" $cflags "$work/smoke.c" $libs $runtime_flags $consumer_rpath \
   -o "$work/pkgconfig/consumer"
+if [ -f "$prefix/lib/liblql.a" ]; then
+  static_libs=$(pkg-config --static --libs "liblql >= $baseline")
+  "$cc" $cflags "$work/smoke.c" -Wl,-Bstatic $static_libs -Wl,-Bdynamic \
+    $runtime_flags -o "$work/pkgconfig/consumer_static"
+  "$work/pkgconfig/consumer_static"
+fi
 
 "$work/cmake-build/consumer"
 "$work/pkgconfig/consumer"

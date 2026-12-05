@@ -36,14 +36,16 @@ REAL_CMAKE=$(command -v cmake)
 cat >"$work/bin/cmake" <<'CMAKE'
 #!/bin/sh
 case "$1" in
-  --build) exit 0 ;;
+  --build) exit "${DENY_BUILD:-0}" ;;
   --install) exit 73 ;;
-  *) exec "$REAL_CMAKE" "$@" ;;
+  --preset) [ "${DENY_BUILD:-0}" = 0 ] || exit "$DENY_BUILD" ;;
 esac
+exec "$REAL_CMAKE" "$@"
 CMAKE
 printf '#!/bin/sh\nexit 89\n' >"$work/bin/ctest"
 chmod +x "$work/bin/cmake" "$work/bin/ctest"
 export PATH="$work/bin:$PATH"
+export LQL_DIST_DIR=dist
 cd "$fixture"
 preset=arm64-apple-darwin-release
 cache=$fixture/build/$preset/CMakeCache.txt
@@ -67,15 +69,20 @@ check_cache
 poison_cache
 cmake --preset "$preset" >"$work/configure.log" 2>&1
 check_cache
-for script in package.sh package_clql.sh; do
-  poison_cache
-  status=0
-  LQL_PACKAGE_CHECKSUM_MODE=append sh "scripts/$script" arm64-apple-darwin \
-    >"$work/$script.log" 2>&1 || status=$?
-  if [[ "$status" != 73 ]]; then
-    cat "$work/$script.log"
-    fail "$script stopped with $status instead of reaching staging without CTest"
-  fi
-  check_cache
-done
-printf 'Darwin configuration: cold/warm presets and SDK/CLI packaging preserve test compilation without cross execution\n'
+poison_cache
+status=0
+sh scripts/package.sh arm64-apple-darwin >"$work/sdk.log" 2>&1 || status=$?
+if [[ "$status" != 73 ]]; then
+  cat "$work/sdk.log"
+  fail "SDK packaging stopped with $status before staging"
+fi
+check_cache
+touch dist/liblql-0.0.0-CHECKSUMS dist/liblql-0.0.0-arm64-apple-darwin.tar.gz
+status=0
+DENY_BUILD=86 sh scripts/package_clql.sh arm64-apple-darwin >"$work/cli.log" 2>&1 ||
+  status=$?
+if [[ "$status" != 73 ]]; then
+  cat "$work/cli.log"
+  fail "CLI packaging stopped with $status before staging the prepared binary"
+fi
+printf 'Darwin configuration: cold/warm presets compile tests once and stage the SDK and CLI without cross execution\n'

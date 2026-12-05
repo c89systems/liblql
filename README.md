@@ -146,20 +146,25 @@ native builds, `make deps-cross` for Linux cross builds, or
 `bash scripts/cpkt-toolchains.sh ensure arm64-apple-darwin` for prepared osxcross.
 `make clean` removes `build/`, `dist/` and local `.cache/`, preserving global caches.
 Builds default to eight jobs (`LQL_BUILD_JOBS`); tests and public Make operations
-run serially. Run `make build` to prepare the compilation database used by `.clangd`.
-
-`make build` prepares both the native and Lua compilation databases and their
+run serially. Run `make build` to prepare both compilation databases and their
 real generated/dependency headers; `.clangd` selects the matching database for
-each surface. `make test-all` uses Make's prerequisite graph so each shared build/install
+each surface. `make lifecycle-check` verifies this discovery with clangd on PATH.
+`make test-all` uses Make's prerequisite graph so each shared build/install
 prerequisite runs once. CLI parity runs through CTest with a compiled Go test
 binary; its 89 selector and 361 mutation cases are checked-in fixtures under
 `tests/cli-parity/`. Python is used only by the local dependency HTTP fixture.
 Required checks fail on missing inputs, and CTest selections reject empty suites.
 `make format-check` verifies formatting without editing sources.
 
-`make test` is the short native build/test loop. `make prerelease` shares one
+`make test` is the short native build/test loop. On glibc, Debug tests
+run their application processes with a guarded 128 KiB default worker stack
+and check that nested workers inherit the default and explicit sizes are honored.
+`make thread-stack-check` also exercises the native musl worker defaults.
+`make prerelease` shares one
 serial Make graph for the full checks, broad SDK parity, and release packages;
 it reuses native/Lua prerequisites and benchmark tools within that invocation.
+The source archive reconstruction runs the optimized native suite. The matrix
+supplies final-byte verification, including the native SDK and CLI.
 Host version/tag/source-packaging behavior runs once; five small cache-routing
 tests cover local, global, mixed, spaced, and no-HOME environments separately.
 The 24 heap profiles retain both first-use and reused execution, the 100 MiB
@@ -238,11 +243,22 @@ CMake/pkg-config metadata, and documentation. `clql-<version>-<target>.tar.gz`
 contains only `bin/clql` and `share/doc/clql/`; Linux CLI binaries are fully
 static (including glibc and musl targets), while Darwin keeps its normal system
 loader linkage. The CLI archive does not include liblql SDK files.
+`make package-verify` rehearses just the native SDK and CLI under
+`build/package-binary` with its own checksum manifest.
 
 The package version and shared-library ABI generation are separate. Tagged
 source releases use the exact lightweight `vX.Y.Z` tag as the package version;
 the current Linux shared library ABI generation is `0`, so ELF packages expose
 `liblql.so.0` through CMake `SOVERSION 0`.
+
+For CMake consumers, pass your minimum supported version to
+`find_package(liblql 0.4 CONFIG REQUIRED)` and link `liblql::lql_shared`
+or `liblql::lql_static`. Before 1.0, versioned discovery accepts that minor
+release line and newer patches within it. From 1.0, discovery accepts newer
+versions within the requested major line. The core library needs no
+third-party link dependencies. Both `pkg-config --libs liblql` and
+`pkg-config --static --libs liblql` supply the link flags.
+`make install-smoke` exercises both discovery methods.
 
 ## Lua Facade
 
@@ -262,7 +278,9 @@ tooling only and never execute a Bootlin-built module.
 it intentionally never exports `LD_LIBRARY_PATH`.
 
 `LQL_LUA_SDK_PREFIX` may select another owned SDK installation under this
-checkout's generated directories. `make lua-rock` reuses a prepared runner only
+checkout's generated directories. CMake discovers the shared SDK there in
+Config mode, using the current source version as its minimum. `make lua-rock`
+reuses a prepared runner only
 when it loads that exact SDK library; otherwise it prepares a separate runner.
 An explicitly supplied `LQL_LUA_RUNNER` must match the selected SDK.
 

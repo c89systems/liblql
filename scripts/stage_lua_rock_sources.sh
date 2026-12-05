@@ -14,9 +14,10 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 project=liblql
 
 sh "$root/scripts/remove_path.sh" "$stage"
-mkdir -p "$stage/lua/bin" "$stage/lua/lql" "$stage/include/lql"
+mkdir -p "$stage/lua/bin" "$stage/lua/lql" "$stage/include/lql" "$stage/docs"
 
 cp "$root/LICENSE" "$root/README.md" "$stage/"
+cp "$root/docs/liblql-self-contained-execution-spec.md" "$stage/docs/"
 cp "$root/liblql-dev-1.rockspec.in" "$stage/"
 cp "$root/lua/lql_core.c" "$stage/lua/"
 cp "$root/lua/lql_lifetime.h" "$root/lua/lql_callbacks.h" "$stage/lua/"
@@ -32,6 +33,7 @@ printf '%s\n' "$version" >"$stage/VERSION"
     README.md \
     VERSION \
     RELEASE_MANIFEST \
+    docs/liblql-self-contained-execution-spec.md \
     liblql-dev-1.rockspec.in \
     include/lql/lql.h \
     include/lql/version.h \

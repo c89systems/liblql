@@ -4,6 +4,7 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 cd "$root"
 fail() { printf 'release commit: %s\n' "$*" >&2; exit 1; }
 [ -z "${LQL_VERSION_OVERRIDE:-}" ] || fail 'unset LQL_VERSION_OVERRIDE before release'
+[ -z "${LQL_RELEASE_TARGETS:-}" ] || fail 'unset LQL_RELEASE_TARGETS before release'
 branch=$(git symbolic-ref --quiet --short HEAD) || fail 'check out the default branch before release'
 default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD) || default=origin/trunk
 default=${default#origin/}

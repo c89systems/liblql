@@ -12,9 +12,7 @@ require_line() {
   fi
 }
 
-require_line '^release-pipeline: test-all-gates direct-parity-matrix release-matrix$' \
-  'release-pipeline must share one serial Make prerequisite graph'
-require_line '^prerelease: release-pipeline$' \
+require_line '^prerelease: lifecycle-version-contract release-pipeline$' \
   'prerelease must share release-pipeline'
 require_line '^lifecycle-version-contract:$' \
   'lifecycle-version-contract target is missing'

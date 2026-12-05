@@ -30,7 +30,7 @@ if [ "$toolchain_override" != "1" ] && \
   exit 1
 fi
 
-sh "$root/scripts/remove_path.sh" "$build_root"
+sh "$root/scripts/check_owned_path.sh" "$build_root"
 
 normalize_path() {
   realpath -m -- "$1"

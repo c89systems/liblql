@@ -12,6 +12,8 @@ target_arg=${1:-all}
 default_work=build/package-verify
 if [ "$target_arg" = qemu ]; then
   default_work=build/package-qemu-smoke
+elif [ "$target_arg" = binary ]; then
+  default_work=build/package-binary-verify
 fi
 work=${LQL_PACKAGE_VERIFY_DIR:-$default_work}
 
@@ -269,9 +271,11 @@ verify_payload() {
     include/lql/version.h \
     lib/liblql.a \
     lib/cmake/liblql/liblqlConfig.cmake \
+    lib/cmake/liblql/liblqlConfigVersion.cmake \
     lib/pkgconfig/liblql.pc \
     share/doc/liblql/LICENSE \
-    share/doc/liblql/README.md
+    share/doc/liblql/README.md \
+    share/doc/liblql/docs/liblql-self-contained-execution-spec.md
   do
     if [ ! -e "$prefix/$path" ]; then
       printf 'package verify: missing payload path: %s in %s\n' "$path" "$target" >&2
@@ -389,7 +393,8 @@ verify_clql_payload() {
       "$root" "$roots" >&2
     exit 1
   fi
-  for path in bin/clql share/doc/clql/LICENSE share/doc/clql/README.md; do
+  for path in bin/clql share/doc/clql/LICENSE share/doc/clql/README.md \
+    share/doc/clql/docs/liblql-self-contained-execution-spec.md; do
     if [ ! -e "$prefix/$path" ]; then
       printf 'package verify: missing clql payload path: %s in %s\n' \
         "$path" "$target" >&2
@@ -466,6 +471,7 @@ verify_source_archive() {
     cmake/LqlDevelopmentRuntime.cmake \
     cmake/LqlLuaRuntime.cmake \
     cmake/LqlTestContract.cmake \
+    docs/liblql-self-contained-execution-spec.md \
     tools/lql_lua_runner.c \
     scripts/cpkt-toolchains.sh \
     scripts/LICENSE.cpkt \
@@ -475,6 +481,7 @@ verify_source_archive() {
     tests/lifecycle/CMakeLists.txt \
     tests/lifecycle/integration.sh \
     tests/lifecycle/presets.cmake \
+    tests/lifecycle/clangd.cmake \
     tests/lifecycle/qemu.cmake \
     tests/qemu/CMakeLists.txt \
     tests/qemu/consumer.c \
@@ -494,6 +501,7 @@ verify_source_archive() {
     scripts/check_lua_rock_toolchain_override.sh \
     scripts/test_dependency_cache_config.sh \
     tests/dependency_cache_retry.cmake \
+    tests/glibc_test_stack.c \
     tests/dependency_cache_retry_server.py \
     tests/fixtures/dependency-cache-retry-payload.txt \
     scripts/check_dependency_cache_privacy_regression.sh \
@@ -555,9 +563,9 @@ verify_source_archive() {
   source_build_abs=$(mkdir -p "$source_build" && cd "$source_build" && pwd -P)
   cmake -S "$prefix_abs" -B "$source_build_abs" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$prefix_abs/cmake/cpkt-toolchain.cmake" \
-    -DLQL_TARGET_ID=x86_64-linux-gnu >/dev/null
-  cmake --build "$source_build_abs" >/dev/null
-  ctest --test-dir "$source_build_abs" --stop-on-failure --output-on-failure --no-tests=error >/dev/null
+    -DCMAKE_BUILD_TYPE=Release -DLQL_TARGET_ID=x86_64-linux-gnu
+  cmake --build "$source_build_abs"
+  ctest --test-dir "$source_build_abs" --stop-on-failure --output-on-failure --no-tests=error
   if ! grep '#define LQL_VERSION "'$version'"' \
     "$source_build_abs/generated/include/lql/version.h" >/dev/null; then
     printf 'package verify: source build generated wrong version\n' >&2
@@ -589,6 +597,7 @@ verify_lua_source_archive() {
     README.md \
     VERSION \
     RELEASE_MANIFEST \
+    docs/liblql-self-contained-execution-spec.md \
     include/lql/lql.h \
     include/lql/version.h \
     liblql-dev-1.rockspec.in \
@@ -721,7 +730,16 @@ verify_lua_src_rock() {
   printf 'package verify: built, ran, and verified %s\n' "$rock"
 }
 
-if [ "$target_arg" = "all" ]; then
+if [ "$target_arg" = "binary" ]; then
+  expected=$(printf '%s\n' "clql-$version-x86_64-linux-gnu.tar.gz" \
+    "liblql-$version-x86_64-linux-gnu.tar.gz")
+  if [ "$listed" != "$expected" ]; then
+    printf 'package verify: binary rehearsal requires exactly the native SDK and CLI\n' >&2
+    exit 1
+  fi
+  verify_payload x86_64-linux-gnu
+  verify_clql_payload x86_64-linux-gnu
+elif [ "$target_arg" = "all" ]; then
   awk '{print $2}' "$manifest" | sort | while IFS= read -r artifact; do
     case "$artifact" in
       "$project-$version.tar.gz")

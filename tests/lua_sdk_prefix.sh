@@ -30,4 +30,15 @@ for selected in alternate-one alternate-two default; do
     grep -Fx "LQL_LUA_SDK_PREFIX:PATH=$work/alternate-two" "$work/runner/CMakeCache.txt" >/dev/null
   fi
 done
-printf '%s\n' 'Lua SDK prefix: alternate runner, matching reuse and explicit mismatch checks passed'
+
+mkdir "$work/empty"
+if cmake -S "$root" -B "$work/runner" \
+  -DLQL_LUA_SDK_PREFIX="$work/empty" \
+  -Dliblql_DIR="$root/build/lua-sdk/lib/cmake/liblql" \
+  >"$work/missing.log" 2>&1; then
+  fail 'a missing explicit SDK prefix fell back to another installation'
+fi
+grep -F 'liblqlConfig.cmake' "$work/missing.log" >/dev/null || {
+  cat "$work/missing.log"; fail 'missing SDK failure did not come from package discovery';
+}
+printf '%s\n' 'Lua SDK prefix: alternate runner, matching reuse, mismatch and missing-prefix checks passed'

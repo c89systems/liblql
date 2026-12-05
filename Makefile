@@ -1,6 +1,7 @@
 LQL_OPERATIONS := help deps deps-debug deps-release deps-cross toolchain-check toolchain-policy-check development-runtime-check dependency-cache-check dependency-cache-privacy-regression tar-portability-check lifecycle-check lifecycle-version-contract ctest-contract target-tool-check build build-debug build-release build-debug-lua test test-debug mutation-literal-parity shared-only-smoke cross-build cross-test lua-test lua-rock lua-rock-toolchain-override-check lua-cli-smoke lua-cli-clql-parity lua-cli-parity lua-env release-lua-artifacts lua-artifact-smoke lua-artifact-privacy-regression valgrind fuzz-smoke fuzz install-smoke clql-smoke clql-selector-parity clql-mutation-parity package package-clql package-source package-source-smoke source-manifest-exactness package-checksums package-verify release-upload-list verify-release-archives verify-release-privacy release-matrix release-pipeline prerelease prerelease-hardening prerelease-live release print-release-version test-all print-test-all-gates test-all-timed test-all-gates selector-ast-contract sdk-parity-contract direct-reset direct-no-lonejson direct-probe direct-bench direct-callback-whitespace direct-live-heap sdk-parity-gate direct-parity-matrix direct-perf-gate direct-profile-hotspots bench-gate perf-gate finalize-slice format clean clean-dist
 
 LQL_BUILD_JOBS ?= 8
+LQL_BINARY_PACKAGE_DIR := $(or $(LQL_DIST_DIR),build/package-binary)
 LQL_OPERATIONS += reference-lql reference-benchmarks cli-parity-driver cli-parity-contract format-check thread-stack-check package-qemu-smoke
 .DEFAULT_GOAL := help
 .PHONY: $(LQL_OPERATIONS) lifecycle-workspace
@@ -68,7 +69,7 @@ help:
 	  'make package-source-smoke verify source archive from checksum manifest' \
 	  'make source-manifest-exactness verify source archive payload matches RELEASE_MANIFEST' \
 		  'make package-checksums verify the release checksum manifest' \
-		  'make package-verify verify checksum-listed host package artifacts' \
+		  'make package-verify rehearse host packages under build/package-binary' \
 	  'make package-qemu-smoke run small SDK/CLI smokes against all four packaged ARM/libc pairs' \
 		  'make release-upload-list print manifest-selected release upload files' \
 		  'make verify-release-archives verify checksum-listed release archives' \
@@ -134,8 +135,8 @@ dependency-cache-privacy-regression:
 tar-portability-check: lifecycle-test-configure
 	@ctest --test-dir build/lifecycle-check -R '^lifecycle.tar$$' --stop-on-failure --output-on-failure --no-tests=error
 
-lifecycle-check: lifecycle-test-configure ctest-contract sdk-parity-contract
-	@ctest --test-dir build/lifecycle-check --stop-on-failure --output-on-failure --no-tests=error
+lifecycle-check: lifecycle-test-configure build sdk-parity-contract
+	@ctest --test-dir build/lifecycle-check -LE packaging --stop-on-failure --output-on-failure --no-tests=error
 	@cmake -P tests/lifecycle/presets.cmake
 	@sh scripts/check_release_targets.sh
 
@@ -243,10 +244,9 @@ fuzz-smoke:
 
 fuzz: fuzz-smoke
 
-install-smoke: build-release
+install-smoke: build-release lifecycle-test-configure
 	@cmake --install build/release --prefix build/install-smoke
-	@sh scripts/check_install_tree.sh
-	@sh scripts/check_pkgconfig_multiarch.sh
+	@ctest --test-dir build/lifecycle-check -L packaging --stop-on-failure --output-on-failure --no-tests=error
 
 clql-smoke: build-release reference-lql cli-parity-driver
 	@LQL_GO_CLI_PATH=build/reference-lql sh scripts/check_clql_smoke.sh
@@ -259,10 +259,10 @@ clql-mutation-parity: build-release reference-lql cli-parity-driver
 	@ctest --test-dir build/cli-parity -R '^cli.Mutation$$' --stop-on-failure --output-on-failure --no-tests=error
 
 package:
-	@sh scripts/package.sh x86_64-linux-gnu
+	@LQL_DIST_DIR="$(LQL_BINARY_PACKAGE_DIR)" sh scripts/package.sh x86_64-linux-gnu
 
 package-clql: package
-	@LQL_PACKAGE_CHECKSUM_MODE=append sh scripts/package_clql.sh x86_64-linux-gnu
+	@LQL_DIST_DIR="$(LQL_BINARY_PACKAGE_DIR)" sh scripts/package_clql.sh x86_64-linux-gnu
 
 package-source:
 	@sh scripts/stage_release_sources.sh
@@ -277,7 +277,7 @@ package-checksums:
 	@sh scripts/package-verify.sh checksums
 
 package-verify: package-clql
-	@sh scripts/package-verify.sh all
+	@LQL_DIST_DIR="$(LQL_BINARY_PACKAGE_DIR)" sh scripts/package-verify.sh binary
 
 package-qemu-smoke:
 	@sh scripts/package-verify.sh qemu
@@ -294,11 +294,11 @@ verify-release-privacy:
 release-matrix: build-debug-lua
 	@sh scripts/run_linux_release_matrix.sh
 
-# One Make invocation owns the proof graph, so matching prerequisite builds
-# are shared across all three serial stages.
-release-pipeline: test-all-gates direct-parity-matrix release-matrix
+# The matrix supplies binary artifact proof and source reconstruction supplies
+# the native Release suite. The version contract runs before this proof graph.
+release-pipeline: check-test-all-gates $(filter-out package-verify lifecycle-version-contract,$(TEST_ALL_GATES)) direct-parity-matrix release-matrix
 
-prerelease: release-pipeline
+prerelease: lifecycle-version-contract release-pipeline
 
 prerelease-hardening: prerelease
 
@@ -323,7 +323,10 @@ test-all-timed:
 print-test-all-gates:
 	@printf '%s\n' '$(TEST_ALL_GATES)'
 
-test-all-gates: $(TEST_ALL_GATES)
+.PHONY: check-test-all-gates
+test-all-gates: check-test-all-gates $(TEST_ALL_GATES)
+
+check-test-all-gates:
 	@test -n '$(strip $(TEST_ALL_GATES))' || { echo 'test-all: empty gate selection' >&2; exit 1; }
 
 direct-reset:
@@ -367,10 +370,10 @@ finalize-slice: format toolchain-policy-check development-runtime-check
 	@$(MAKE) --no-print-directory format-check
 
 format:
-	@clang-format -i include/lql/*.h src/*.c src/*.h tools/lql_direct_bench.c tools/lql_lua_runner.c tools/clql.c fuzz/json_fuzz.c lua/lql_core.c lua/*.h tests/lua_fault_test.c tests/thread_stack_test.c tests/workspace_alloc_test.c tests/qemu/consumer.c examples/*.c
+	@clang-format -i include/lql/*.h src/*.c src/*.h tools/lql_direct_bench.c tools/lql_lua_runner.c tools/clql.c fuzz/json_fuzz.c lua/lql_core.c lua/*.h tests/lua_fault_test.c tests/glibc_test_stack.c tests/thread_stack_test.c tests/workspace_alloc_test.c tests/qemu/consumer.c examples/*.c
 
 format-check:
-	@clang-format --dry-run --Werror include/lql/*.h src/*.c src/*.h tools/lql_direct_bench.c tools/lql_lua_runner.c tools/clql.c fuzz/json_fuzz.c lua/lql_core.c lua/*.h tests/lua_fault_test.c tests/thread_stack_test.c tests/workspace_alloc_test.c tests/qemu/consumer.c examples/*.c
+	@clang-format --dry-run --Werror include/lql/*.h src/*.c src/*.h tools/lql_direct_bench.c tools/lql_lua_runner.c tools/clql.c fuzz/json_fuzz.c lua/lql_core.c lua/*.h tests/lua_fault_test.c tests/glibc_test_stack.c tests/thread_stack_test.c tests/workspace_alloc_test.c tests/qemu/consumer.c examples/*.c
 	@unformatted=$$(gofmt -l tests/cli-parity/*.go) && test -z "$$unformatted"
 
 clean-dist:
