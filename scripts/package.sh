@@ -11,6 +11,9 @@ build_dir=build/$preset
 . scripts/package_output.sh
 lql_package_output "${2:-release}"
 checksum_mode=${LQL_PACKAGE_CHECKSUM_MODE:-reset}
+if [ "$checksum_suffix" = BINARY-SHA256 ]; then
+  checksum_mode=reset
+fi
 version_header=$build_dir/generated/include/lql/version.h
 build_testing=OFF
 
@@ -44,13 +47,14 @@ checksums=$dist_dir/$project-$version-$checksum_suffix
 
 sh scripts/remove_path.sh "$stage"
 mkdir -p "$dist_dir" "$(dirname "$stage")"
-if [ "$checksum_mode" != "append" ]; then
+if [ "$checksum_suffix" = BINARY-SHA256 ]; then
+  lql_reset_binary_inventory
+elif [ "$checksum_mode" != "append" ]; then
   sh scripts/remove_path.sh "$dist_dir"/$project-*.tar.gz \
     "$dist_dir"/clql-*.tar.gz \
     "$dist_dir"/$project-*-1.rockspec \
     "$dist_dir"/$project-*-1.src.rock \
-    "$dist_dir"/$project-*-CHECKSUMS \
-    "$dist_dir"/$project-*-BINARY-SHA256
+    "$dist_dir"/$project-*-CHECKSUMS
 fi
 cmake --install "$build_dir" --prefix "$stage"
 

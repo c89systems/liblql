@@ -343,6 +343,12 @@ if(LQL_BUILD_FUZZERS)
 endif()
 
 if(LQL_BUILD_LUA)
+  set(lql_sdk_search "${LQL_LUA_SDK_PREFIX};${CMAKE_PREFIX_PATH};$ENV{CMAKE_PREFIX_PATH}")
+  if(DEFINED LQL_LUA_SDK_SEARCH AND
+     NOT lql_sdk_search STREQUAL LQL_LUA_SDK_SEARCH AND
+     liblql_DIR STREQUAL LQL_LUA_SDK_FOUND_DIR)
+    unset(liblql_DIR CACHE)
+  endif()
   if(LQL_LUA_SDK_PREFIX)
     # An explicit prefix owns discovery when a runner previously used another SDK.
     unset(liblql_DIR CACHE)
@@ -356,6 +362,8 @@ if(LQL_BUILD_LUA)
     endif()
     find_package(liblql ${LQL_RESOLVED_VERSION} CONFIG REQUIRED)
   endif()
+  set(LQL_LUA_SDK_SEARCH "${lql_sdk_search}" CACHE INTERNAL "Previous Lua SDK search inputs")
+  set(LQL_LUA_SDK_FOUND_DIR "${liblql_DIR}" CACHE INTERNAL "Previous Lua SDK config directory")
   if(NOT TARGET liblql::lql_shared)
     message(FATAL_ERROR "The installed liblql SDK must provide liblql::lql_shared")
   endif()
@@ -450,7 +458,8 @@ if(LQL_INSTALL)
   install(EXPORT liblqlTargets
           NAMESPACE liblql::
           DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/liblql")
-  if(LQL_BUILD_BINARY)
+  # Packaging selects the portable CLI lane, with no development loader/RPATH.
+  if(LQL_BUILD_BINARY AND LQL_CLQL_STATIC)
     install(TARGETS clql RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
             COMPONENT clql EXCLUDE_FROM_ALL)
     install(FILES LICENSE README.md

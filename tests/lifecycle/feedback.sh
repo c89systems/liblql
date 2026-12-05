@@ -31,7 +31,7 @@ for script in check_owned_path.sh build.sh deps.sh check_lua_symbols.sh \
   cp "$work/step" "$checkout/scripts/$script"
   chmod +x "$checkout/scripts/$script"
 done
-cp "$root/scripts/"{check_thread_stack.sh,package_output.sh} "$checkout/scripts/"
+cp "$root/scripts/"{check_thread_stack.sh,package_output.sh,remove_path.sh} "$checkout/scripts/"
 for tool in cmake ctest go; do
   cp "$work/step" "$checkout/bin/$tool"
   chmod +x "$checkout/bin/$tool"
@@ -79,15 +79,17 @@ for step in check_direct_parity_smoke.sh check_direct_parity_matrix.sh; do
 done
 unset FAIL_STEP
 : >"$TRACE"
+mkdir -p "$checkout/build/rehearsal"
+ln -s rehearsal "$checkout/build/rehearsal-link"
 make --no-print-directory -C "$checkout" package-verify \
-  LQL_DIST_DIR=dist LQL_BINARY_PACKAGE_DIR=build/rehearsal >"$work/make.log" 2>&1 || {
+  LQL_DIST_DIR=dist LQL_BINARY_PACKAGE_DIR=build/rehearsal-link >"$work/make.log" 2>&1 || {
   cat "$work/make.log"; fail 'binary rehearsal failed';
 }
 for step in package.sh package_clql.sh package-verify.sh; do
   once "$step"
 done
 grep -Fx 'package-verify.sh binary' "$TRACE" >/dev/null || fail 'missing binary manifest scope'
-[[ $(grep -Fxc 'package-output build/rehearsal BINARY-SHA256' "$TRACE") == 3 ]] ||
+[[ $(grep -Fxc "package-output $checkout/build/rehearsal BINARY-SHA256" "$TRACE") == 3 ]] ||
   fail 'binary steps did not share the isolated output and manifest'
 [[ $(count run_linux_release_matrix.sh) == 0 ]] || fail 'binary rehearsal produced a matrix'
 mkdir "$checkout/dist"
@@ -105,6 +107,28 @@ for paths in 'dist dist' 'dist build/release-link' \
   grep -F 'binary rehearsal:' "$work/make.log" >/dev/null || fail 'missing overlap diagnostic'
   [[ $(count package.sh) == 0 ]] || fail 'staged packages before rejecting overlap'
 done
+(
+  cd "$checkout"
+  root=$checkout
+  export LQL_DIST_DIR=dist LQL_BINARY_PACKAGE_DIR=build/rehearsal
+  . scripts/package_output.sh
+  lql_package_output binary
+  release_manifest=$dist_dir/liblql-0.4.1-CHECKSUMS
+  sdk=liblql-0.4.1-x86_64-linux-gnu.tar.gz
+  printf 'release artifact\n' >"$dist_dir/$sdk"
+  printf 'release manifest\n' >"$release_manifest"
+  if lql_package_output binary; then fail 'accepted previous release output'; fi
+  grep -Fx 'release artifact' "$dist_dir/$sdk" >/dev/null
+  grep -Fx 'release manifest' "$release_manifest" >/dev/null
+  rm "$release_manifest"
+  if lql_package_output binary; then fail 'accepted artifact without manifest ownership'; fi
+  printf 'digest  %s\n' "$sdk" >"$dist_dir/liblql-0.4.1-BINARY-SHA256"
+  printf 'unrelated output\n' >"$dist_dir/keep"
+  lql_package_output binary
+  lql_reset_binary_inventory
+  [[ ! -e "$dist_dir/$sdk" && ! -e "$binary_manifest" ]] || fail 'left owned artifacts after reset'
+  grep -Fx 'unrelated output' "$dist_dir/keep" >/dev/null
+)
 
 # Keep every heap scenario, the reused pass, and the eight-repeat sentinel.
 mkdir -p "$checkout/build/direct-probe"
@@ -112,7 +136,6 @@ for fixture in status-100k large-4x25m project-mutate-status-100k realworld-100k
   : >"$checkout/build/direct-probe/$fixture.ndjson"
 done
 cp "$work/step" "$checkout/scripts/ensure_direct_parity_fixtures.sh"
-cp "$root/scripts/remove_path.sh" "$checkout/scripts/"
 cp "$root/scripts/check_direct_live_heap.sh" "$checkout/scripts/"
 cp "$work/step" "$checkout/bin/bench"
 chmod +x "$checkout/bin/bench"

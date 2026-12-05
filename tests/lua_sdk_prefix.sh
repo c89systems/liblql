@@ -31,6 +31,23 @@ for selected in alternate-one alternate-two default; do
   fi
 done
 
+for source in cmake environment; do
+  prefix_args=(-DCMAKE_PREFIX_PATH=)
+  prefix_env=
+  if [[ "$source" == cmake ]]; then
+    sdk=$root/build/lua-sdk
+    prefix_args=(-DCMAKE_PREFIX_PATH="$sdk")
+  else
+    sdk=$work/alternate-one
+    prefix_env=$sdk
+  fi
+  CMAKE_PREFIX_PATH="$prefix_env" cmake -S "$root" -B "$work/runner" \
+    -DLQL_LUA_SDK_PREFIX= "${prefix_args[@]}" >"$work/discovery.log" 2>&1 || {
+    cat "$work/discovery.log"; fail "$source CMAKE_PREFIX_PATH failed";
+  }
+  grep -Fx "liblql_DIR:PATH=$sdk/lib/cmake/liblql" "$work/runner/CMakeCache.txt" >/dev/null
+done
+
 mkdir "$work/empty"
 if cmake -S "$root" -B "$work/runner" \
   -DLQL_LUA_SDK_PREFIX="$work/empty" \
@@ -41,18 +58,6 @@ fi
 grep -F 'liblqlConfig.cmake' "$work/missing.log" >/dev/null || {
   cat "$work/missing.log"; fail 'missing SDK failure did not come from package discovery';
 }
-
-sdk=$root/build/lua-sdk
-for source in cmake environment; do
-  prefix_args=(-DCMAKE_PREFIX_PATH=)
-  prefix_env=
-  if [[ "$source" == cmake ]]; then prefix_args=(-DCMAKE_PREFIX_PATH="$sdk"); else prefix_env=$sdk; fi
-  CMAKE_PREFIX_PATH="$prefix_env" cmake -S "$root" -B "$work/runner" -U liblql_DIR \
-    -DLQL_LUA_SDK_PREFIX= "${prefix_args[@]}" >"$work/discovery.log" 2>&1 || {
-    cat "$work/discovery.log"; fail "$source CMAKE_PREFIX_PATH failed";
-  }
-  grep -Fx "liblql_DIR:PATH=$sdk/lib/cmake/liblql" "$work/runner/CMakeCache.txt" >/dev/null
-done
 
 cat >"$work/check-stack-env" <<'RUNNER'
 #!/bin/sh

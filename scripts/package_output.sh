@@ -24,12 +24,14 @@ lql_package_output() {
       case "$release_dir/" in
         "$binary_dir/"*) lql_package_overlap "$release_dir"; return 1 ;;
       esac
+      dist_dir=$binary_dir
       if [ -L "$dist_dir/stage" ] || [ -L "$dist_dir/verify" ]; then
         printf 'binary rehearsal: stage and verify must be local directories in %s\n' "$dist_dir" >&2
         return 1
       fi
       package_stage=$dist_dir/stage
       checksum_suffix=BINARY-SHA256
+      lql_check_binary_inventory || return 1
       ;;
     *) printf 'package: unknown output scope: %s\n' "$1" >&2; return 1 ;;
   esac
@@ -38,4 +40,55 @@ lql_package_output() {
 
 lql_package_overlap() {
   printf 'binary rehearsal: %s overlaps release output %s\n' "$dist_dir" "$1" >&2
+}
+
+lql_binary_owns() {
+  [ -n "$binary_manifest" ] &&
+    awk -v name="$1" '$2 == name { found = 1 } END { exit !found }' "$binary_manifest"
+}
+
+lql_check_binary_inventory() {
+  binary_manifest=
+  binary_sdk=
+  binary_cli=
+  set -- "$dist_dir"/liblql-*-BINARY-SHA256
+  if [ -e "$1" ] || [ -L "$1" ]; then
+    if [ "$#" -ne 1 ] || [ ! -f "$1" ] || [ -L "$1" ]; then
+      printf 'binary rehearsal: invalid manifest in %s\n' "$dist_dir" >&2
+      return 1
+    fi
+    binary_manifest=$1
+    binary_version=${1##*/liblql-}
+    binary_version=${binary_version%-BINARY-SHA256}
+    binary_sdk=liblql-$binary_version-x86_64-linux-gnu.tar.gz
+    binary_cli=clql-$binary_version-x86_64-linux-gnu.tar.gz
+    if ! awk -v sdk="$binary_sdk" -v cli="$binary_cli" \
+      '$2 != sdk && $2 != cli { exit 1 }' "$binary_manifest"; then
+      printf 'binary rehearsal: invalid inventory in %s\n' "$binary_manifest" >&2
+      return 1
+    fi
+  fi
+
+  for payload in "$dist_dir"/liblql-*.tar.gz "$dist_dir"/clql-*.tar.gz \
+    "$dist_dir"/liblql-*-CHECKSUMS "$dist_dir"/liblql-*-1.rockspec \
+    "$dist_dir"/liblql-*-1.src.rock; do
+    [ -e "$payload" ] || [ -L "$payload" ] || continue
+    if [ -f "$payload" ] && [ ! -L "$payload" ] && lql_binary_owns "${payload##*/}"; then
+      continue
+    fi
+    printf 'binary rehearsal: output contains an artifact outside the binary inventory: %s\n' \
+      "$payload" >&2
+    return 1
+  done
+}
+
+lql_reset_binary_inventory() {
+  for payload in "$binary_sdk" "$binary_cli"; do
+    if [ -n "$payload" ] && lql_binary_owns "$payload"; then
+      sh scripts/remove_path.sh "$dist_dir/$payload" || return 1
+    fi
+  done
+  if [ -n "$binary_manifest" ]; then
+    sh scripts/remove_path.sh "$binary_manifest"
+  fi
 }

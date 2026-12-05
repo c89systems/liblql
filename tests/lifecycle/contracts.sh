@@ -68,6 +68,10 @@ for setting in FIXTURE_BRANCH=feature FIXTURE_DIRTY=1 FIXTURE_TAG_TYPE=tag FIXTU
   FIXTURE_AMBIGUOUS=1 FIXTURE_SYMBOLIC=1 FIXTURE_TAG_COMMIT=other; do
  if env -u LQL_VERSION_OVERRIDE -u LQL_RELEASE_TARGETS PATH="$work/bin:$PATH" "$setting" sh "$work/checkout/scripts/check_release_commit.sh" >"$work/release.log" 2>&1; then fail "accepted invalid release: $setting"; fi
 done
+# The development CLI has a workstation loader and cannot be staged for shipment.
+cmake --install "$root/build/debug" --prefix "$work/development-cli" --component clql
+[[ ! -e "$work/development-cli" ]] || fail 'installed the development CLI component'
+
 # Exercise actual archive entrypoints under differing umasks and timestamps.
 for round in one two; do
  (
