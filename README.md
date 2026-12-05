@@ -160,6 +160,7 @@ Required checks fail on missing inputs, and CTest selections reject empty suites
 the optimized native suite exposed by `make test-release`. On glibc, Debug tests
 run their application processes with a guarded 128 KiB default worker stack
 and check that nested workers inherit the default and explicit sizes are honored.
+The guard-fault test runs on native glibc.
 `make thread-stack-check` also exercises the native musl worker defaults.
 `make prerelease` shares one
 serial Make graph for the full checks, broad SDK parity, and release packages;

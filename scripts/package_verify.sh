@@ -7,6 +7,7 @@ cd "$root"
 
 project=liblql
 target_arg=${1:-all}
+case "$target_arg" in archives|privacy) target_arg=all ;; esac
 . scripts/package_output.sh
 if [ "$target_arg" = binary ]; then
   lql_package_output binary
@@ -18,6 +19,19 @@ else
     default_work=build/package-qemu-smoke
   fi
   work=${LQL_PACKAGE_VERIFY_DIR:-$default_work}
+  if [ "$target_arg" != checksums ]; then
+    work=$(realpath -m -- "$work")
+    if lql_paths_overlap "$work" "$release_dir" || lql_paths_overlap "$work" "$binary_dir"; then
+      printf 'package verify: workspace overlaps package output: %s\n' "$work" >&2
+      exit 1
+    fi
+    for package_manifest in "$work"/liblql-*-CHECKSUMS "$work"/liblql-*-BINARY-SHA256; do
+      if [ -e "$package_manifest" ] || [ -L "$package_manifest" ]; then
+        printf 'package verify: workspace contains a package manifest: %s\n' "$package_manifest" >&2
+        exit 1
+      fi
+    done
+  fi
 fi
 
 find_manifest() {
@@ -93,6 +107,11 @@ if [ "$target_arg" != binary ]; then
     diff -u "$expected_uploads" "$actual_uploads" >&2 || true
     exit 1
   fi
+fi
+
+if [ "$target_arg" = checksums ]; then
+  printf 'package verify: verified checksum manifest %s\n' "$manifest"
+  exit 0
 fi
 
 sh scripts/remove_path.sh "$work"
@@ -214,10 +233,12 @@ verify_darwin_runtime_paths() {
     exit 1
   fi
   for macho in "$prefix/lib/liblql.0.dylib"; do
-    if "$otool" -L "$macho" |
-      grep -E "$HOME|$(pwd -P)|/tmp/|/var/tmp/|/usr/local/" >/dev/null 2>&1; then
+    dependencies=$("$otool" -L "$macho")
+    # The first line is the inspected file's path. Only check load commands.
+    if printf '%s\n' "$dependencies" | sed '1d' |
+      grep -Ev '^[[:space:]]+(@rpath/|@loader_path/|@executable_path/|/usr/lib/|/System/Library/)' >/dev/null; then
       printf 'package verify: non-relocatable Darwin dependency in %s\n' "$macho" >&2
-      "$otool" -L "$macho" >&2
+      printf '%s\n' "$dependencies" >&2
       exit 1
     fi
   done
@@ -777,11 +798,7 @@ elif [ "$target_arg" = "all" ]; then
     esac
   done
 else
-  if [ "$target_arg" = "checksums" ]; then
-    printf 'package verify: verified checksum manifest %s\n' "$manifest"
-  elif [ "$target_arg" = "archives" ] || [ "$target_arg" = "privacy" ]; then
-    "$0" all
-  elif [ "$target_arg" = "qemu" ]; then
+  if [ "$target_arg" = "qemu" ]; then
     for target in aarch64-linux-gnu aarch64-linux-musl armhf-linux-gnu armhf-linux-musl; do
       for artifact in "$project-$version-$target.tar.gz" "clql-$version-$target.tar.gz"; do
         if ! printf '%s\n' "$listed" | grep -Fx "$artifact" >/dev/null; then

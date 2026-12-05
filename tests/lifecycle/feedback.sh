@@ -31,7 +31,7 @@ for script in check_owned_path.sh build.sh deps.sh check_lua_symbols.sh \
   cp "$work/step" "$checkout/scripts/$script"
   chmod +x "$checkout/scripts/$script"
 done
-cp "$root/scripts/"{check_thread_stack.sh,create_tar_gz.sh,package_output.sh,remove_path.sh} "$checkout/scripts/"
+cp "$root/scripts/"{check_thread_stack.sh,create_tar_gz.sh,package_output.sh,package_verify.sh,print_release_uploads.sh,remove_path.sh} "$checkout/scripts/"
 for tool in cmake ctest go; do
   cp "$work/step" "$checkout/bin/$tool"
   chmod +x "$checkout/bin/$tool"
@@ -164,6 +164,22 @@ done
   if LQL_DIST_DIR=build/rehearsal LQL_BINARY_PACKAGE_DIR=build/another lql_package_output release; then
     fail 'release output overwrote an earlier rehearsal'
   fi
+  (cd build/rehearsal && sha256sum -c "${checksums##*/}") >/dev/null
+  printf 'release artifact\n' >"dist/$sdk"
+  (cd dist && sha256sum "$sdk" >liblql-0.4.1-CHECKSUMS)
+  LQL_PACKAGE_VERIFY_DIR=build/rehearsal sh scripts/package_verify.sh checksums
+  for verification_workspace in build/rehearsal build/rehearsal-link build dist; do
+    if LQL_PACKAGE_VERIFY_DIR="$verification_workspace" sh scripts/package_verify.sh all \
+      >"$work/overlap.log" 2>&1; then
+      fail "verified packages with an overlapping workspace: $verification_workspace"
+    fi
+    grep -Fq 'workspace overlaps package output' "$work/overlap.log" || fail 'missing workspace diagnostic'
+  done
+  if LQL_PACKAGE_VERIFY_DIR=build/rehearsal LQL_BINARY_PACKAGE_DIR=build/another \
+    sh scripts/package_verify.sh all >"$work/overlap.log" 2>&1; then
+    fail 'verified packages over a previous rehearsal'
+  fi
+  grep -Fq 'workspace contains a package manifest' "$work/overlap.log" || fail 'missing workspace manifest diagnostic'
   (cd build/rehearsal && sha256sum -c "${checksums##*/}") >/dev/null
 )
 

@@ -299,12 +299,14 @@ if(BUILD_TESTING)
     add_test(NAME lql.thread_stack.small COMMAND lql_thread_stack_test small)
     lql_set_test_contract(lql.thread_stack.default "integration;local" 30)
     lql_set_test_contract(lql.thread_stack.small "integration;local" 30)
-    if(TARGET lql_test_stack)
+    if(TARGET lql_test_stack AND
+       CMAKE_SYSTEM_PROCESSOR STREQUAL CMAKE_HOST_SYSTEM_PROCESSOR AND
+       NOT CMAKE_CROSSCOMPILING_EMULATOR)
       if(lql_multi_config)
         set(lql_stack_test_configurations CONFIGURATIONS Debug)
       endif()
       add_test(NAME lql.thread_stack.contract
-        COMMAND "${CMAKE_COMMAND}" -E env $<TARGET_FILE:lql_thread_stack_test> contract
+        COMMAND lql_thread_stack_test contract
         ${lql_stack_test_configurations})
       lql_set_test_contract(lql.thread_stack.contract "integration;local" 10)
     endif()

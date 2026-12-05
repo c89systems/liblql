@@ -5,12 +5,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #ifdef __GLIBC__
 #include <signal.h>
 #include <sys/prctl.h>
 #include <sys/wait.h>
-#include <unistd.h>
 #endif
 
 typedef struct fixture {
@@ -397,9 +397,21 @@ int main(int argc, char **argv) {
 #endif
   if (pthread_attr_init(&attributes) != 0)
     return 1;
-  if (argc == 2 && strcmp(argv[1], "small") == 0 &&
-      pthread_attr_setstacksize(&attributes, 64u * 1024u) != 0)
-    return 1;
+  if (argc == 2 && strcmp(argv[1], "small") == 0) {
+    long minimum = sysconf(_SC_THREAD_STACK_MIN);
+    if (minimum < 0) {
+      fputs("Unable to query the minimum worker stack size\n", stderr);
+      return 1;
+    }
+    stack_size = (size_t)minimum;
+    if (stack_size < 64u * 1024u)
+      stack_size = 64u * 1024u;
+    if (pthread_attr_setstacksize(&attributes, stack_size) != 0) {
+      fprintf(stderr, "Unable to request a %lu-byte worker stack\n",
+              (unsigned long)stack_size);
+      return 1;
+    }
+  }
   if (pthread_attr_getstacksize(&attributes, &stack_size) != 0)
     return 1;
   printf("worker stack=%lu bytes; four independent clients\n",

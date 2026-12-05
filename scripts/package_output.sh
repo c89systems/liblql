@@ -10,12 +10,10 @@ lql_package_output() {
   binary_dir=$(realpath -m -- "$binary_output")
   package_stage=build/package
   checksum_suffix=CHECKSUMS
-  case "$binary_dir/" in
-    "$release_dir/"*) lql_package_overlap; return 1 ;;
-  esac
-  case "$release_dir/" in
-    "$binary_dir/"*) lql_package_overlap; return 1 ;;
-  esac
+  if lql_paths_overlap "$binary_dir" "$release_dir"; then
+    printf 'binary rehearsal: %s overlaps release output %s\n' "$binary_output" "$dist_dir" >&2
+    return 1
+  fi
   case "$1" in
     release)
       for manifest in "$dist_dir"/liblql-*-BINARY-SHA256; do
@@ -47,8 +45,10 @@ lql_package_output() {
   sh "$root/scripts/check_owned_path.sh" "$dist_dir"
 }
 
-lql_package_overlap() {
-  printf 'binary rehearsal: %s overlaps release output %s\n' "$binary_output" "$dist_dir" >&2
+lql_paths_overlap() {
+  case "$1/" in "$2/"*) return 0 ;; esac
+  case "$2/" in "$1/"*) return 0 ;; esac
+  return 1
 }
 
 lql_binary_owns() {
