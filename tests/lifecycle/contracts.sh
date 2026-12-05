@@ -75,18 +75,14 @@ cmake --install "$root/build/debug" --prefix "$work/development-cli" --component
 # CMake accepts lowercase Debug and SDK install paths outside the CLI component.
 if [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]]; then
   mkdir "$work/other-case"
-  for case_path in build consumer install install/lib; do
-    case_dir=$work/multiarch-$case_path/relative/$case_path
-    mkdir -p "$(dirname "$case_dir")"
-    ln -s "$work/other-case" "$case_dir"
-    if env -u LIBLQL_TOOLCHAIN_OVERRIDE \
-      LQL_PKGCONFIG_MULTIARCH_BUILD_DIR="$work/multiarch-$case_path" \
-      sh scripts/check_pkgconfig_multiarch.sh >"$work/multiarch.log" 2>&1; then
-      fail "multiarch accepted a symlinked $case_path directory"
-    fi
-    grep -Fq 'symlinked workspace' "$work/multiarch.log" ||
-      fail "missing diagnostic for symlinked multiarch $case_path"
-  done
+  mkdir -p "$work/multiarch-case/relative"
+  ln -s "$work/other-case" "$work/multiarch-case/relative/build"
+  if env -u LIBLQL_TOOLCHAIN_OVERRIDE LQL_PKGCONFIG_MULTIARCH_BUILD_DIR="$work/multiarch-case" \
+    sh scripts/check_pkgconfig_multiarch.sh >"$work/multiarch.log" 2>&1; then
+    fail 'multiarch accepted a symlinked build directory'
+  fi
+  grep -Fq 'symlinked workspace' "$work/multiarch.log" ||
+    fail 'missing diagnostic for symlinked multiarch build directory'
   ln -s "$work/other-case" "$work/multiarch-alias"
   if env -u LIBLQL_TOOLCHAIN_OVERRIDE LQL_PKGCONFIG_MULTIARCH_BUILD_DIR="$work/multiarch-alias" \
     sh scripts/check_pkgconfig_multiarch.sh >"$work/multiarch.log" 2>&1; then

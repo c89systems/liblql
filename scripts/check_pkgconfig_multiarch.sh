@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 build_root=${LQL_PKGCONFIG_MULTIARCH_BUILD_DIR:-"$root/build/pkgconfig-multiarch"}
 toolchain_override=${LIBLQL_TOOLCHAIN_OVERRIDE:-}
 
@@ -32,8 +32,11 @@ if [ "$toolchain_override" != "1" ] && \
   exit 1
 fi
 
-sh "$root/scripts/check_owned_path.sh" --no-symlinks "$build_root"
+sh "$root/scripts/check_owned_path.sh" --no-symlinks "$build_root" "$root/build/tmp"
 build_root=$(realpath -m -- "$build_root")
+mkdir -p "$root/build/tmp"
+scratch=$(mktemp -d "$root/build/tmp/pkgconfig-multiarch.XXXXXXXX")
+trap 'sh "$root/scripts/remove_path.sh" "$scratch"' EXIT
 
 installed_directory() {
   case "$1" in
@@ -56,11 +59,11 @@ check_case() {
   includedir=${4:-include}
   destdir=${5:-}
   build_dir=$build_root/$name/build
-  consumer_dir=$build_root/$name/consumer
+  # Only the SDK build persists across runs. Verify this run's install and
+  # generate the consumer in fresh scratch.
+  consumer_dir=$scratch/$name/consumer
   install_libdir=$(installed_directory "$libdir")
-  install_includedir=$(installed_directory "$includedir")
-  sh "$root/scripts/check_owned_path.sh" --no-symlinks "$build_dir" "$consumer_dir" \
-    "$destdir$install_prefix" "$install_libdir" "$install_includedir"
+  sh "$root/scripts/check_owned_path.sh" --no-symlinks "$build_dir"
   mkdir -p "$consumer_dir"
 
   if [ -f "$build_dir/CMakeCache.txt" ]; then
@@ -86,16 +89,7 @@ check_case() {
     exit 1
   fi
   cmake --build "$build_dir" >/dev/null
-  if [ -n "$destdir" ]; then
-    sh "$root/scripts/remove_path.sh" "$destdir"
-    DESTDIR="$destdir" cmake --install "$build_dir" >/dev/null
-  else
-    sh "$root/scripts/remove_path.sh" "$install_prefix"
-    case "$libdir" in
-      /*) sh "$root/scripts/remove_path.sh" "$libdir" ;;
-    esac
-    DESTDIR= cmake --install "$build_dir" >/dev/null
-  fi
+  DESTDIR="$destdir" cmake --install "$build_dir" >/dev/null
 
   pc_dir=$(realpath -m -- "$install_libdir/pkgconfig")
   pc_path=$pc_dir/liblql.pc
@@ -184,21 +178,21 @@ SMOKE
 
 check_case relative \
   lib/x86_64-linux-gnu \
-  "$build_root/relative/install"
+  "$scratch/relative/install"
 check_case dot-libdir \
   . \
-  "$build_root/dot-libdir/install"
+  "$scratch/dot-libdir/install"
 check_case normalized-relative \
   lib/../lib64 \
-  "$build_root/normalized-relative/install"
+  "$scratch/normalized-relative/install"
 check_case absolute-prefix \
-  "$build_root/absolute-prefix/install/lib/x86_64-linux-gnu" \
-  "$build_root/absolute-prefix/install"
+  "$scratch/absolute-prefix/install/lib/x86_64-linux-gnu" \
+  "$scratch/absolute-prefix/install"
 check_case absolute-outside-prefix \
-  "$build_root/absolute-outside/lib/x86_64-linux-gnu" \
-  "$build_root/absolute-outside/prefix"
+  "$scratch/absolute-outside/lib/x86_64-linux-gnu" \
+  "$scratch/absolute-outside/prefix"
 check_case absolute-include-outside-prefix \
   lib/x86_64-linux-gnu \
   /opt/liblql-absolute-include \
   /opt/liblql-absolute-headers \
-  "$build_root/absolute-include/rootfs"
+  "$scratch/absolute-include/rootfs"
