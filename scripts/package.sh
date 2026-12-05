@@ -71,7 +71,7 @@ elif [ "$checksum_mode" != "append" ]; then
     "$dist_dir"/$project-*-1.src.rock \
     "$dist_dir"/$project-*-CHECKSUMS
 fi
-DESTDIR= cmake --install "$build_dir" --prefix "$stage"
+CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install "$build_dir" --prefix "$stage"
 
 lql_write_package "$archive" "$checksums" "$root_name" "$checksum_mode"
 
@@ -82,7 +82,7 @@ if [ "$products" = sdk-and-cli ]; then
   stage=$package_stage/$root_name
   archive=$dist_dir/$root_name.tar.gz
   lql_reset_package_workspace "$stage"
-  DESTDIR= cmake --install "$build_dir" --prefix "$stage" --component clql
+  CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install "$build_dir" --prefix "$stage" --component clql
   lql_write_package "$archive" "$checksums" "$root_name" append
   printf 'package: wrote %s and %s\n' "$archive" "$checksums"
 fi

@@ -89,7 +89,7 @@ check_case() {
     exit 1
   fi
   cmake --build "$build_dir" >/dev/null
-  DESTDIR="$destdir" cmake --install "$build_dir" >/dev/null
+  CMAKE_INSTALL_MODE=COPY DESTDIR="$destdir" cmake --install "$build_dir" >/dev/null
 
   pc_dir=$(realpath -m -- "$install_libdir/pkgconfig")
   pc_path=$pc_dir/liblql.pc

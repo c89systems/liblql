@@ -168,7 +168,7 @@ build-release: deps-debug
 	@cmake --build --preset release
 
 build-debug-lua: build-release
-	@cmake --install build/release --prefix build/lua-sdk
+	@CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install build/release --prefix build/lua-sdk
 	@cmake --preset debug-lua
 	@cmake --build --preset debug-lua --target lql_lua_core lql_lua_runner lql_lua_fault_test
 	@scripts/check_lua_symbols.sh build/debug-lua/lua/lql/core.so build/debug-lua
@@ -251,7 +251,7 @@ fuzz-smoke:
 fuzz: fuzz-smoke
 
 install-smoke: build-release lifecycle-test-configure
-	@cmake --install build/release --prefix build/install-smoke
+	@CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install build/release --prefix build/install-smoke
 	@ctest --test-dir build/lifecycle-check -L packaging --stop-on-failure --output-on-failure --no-tests=error
 
 clql-smoke: build-release reference-lql cli-parity-driver

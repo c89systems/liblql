@@ -69,7 +69,8 @@ for setting in FIXTURE_BRANCH=feature FIXTURE_DIRTY=1 FIXTURE_TAG_TYPE=tag FIXTU
  if env -u LQL_VERSION_OVERRIDE -u LQL_RELEASE_TARGETS PATH="$work/bin:$PATH" "$setting" sh "$work/checkout/scripts/check_release_commit.sh" >"$work/release.log" 2>&1; then fail "accepted invalid release: $setting"; fi
 done
 # The development CLI has a workstation loader and cannot be staged for shipment.
-cmake --install "$root/build/debug" --prefix "$work/development-cli" --component clql
+CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install "$root/build/debug" \
+  --prefix "$work/development-cli" --component clql
 [[ ! -e "$work/development-cli" ]] || fail 'installed the development CLI component'
 
 # CMake accepts lowercase Debug and SDK install paths outside the CLI component.
@@ -102,7 +103,8 @@ if [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]]; then
   cmake --build "$fixture_build" --target clql lql_thread_stack_test
   ctest --test-dir "$fixture_build" -R '^lql\.thread_stack\.contract$' \
     --stop-on-failure --output-on-failure --no-tests=error
-  cmake --install "$fixture_build" --prefix "$work/portable-cli" --component clql
+  CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install "$fixture_build" \
+    --prefix "$work/portable-cli" --component clql
   [[ -x "$work/portable-cli/bin/clql" && -f "$work/portable-cli/share/doc/clql/README.md" ]] ||
     fail 'portable CLI component lost its package layout'
   [[ ! -e "$fixture_build/outside-cli" ]] || fail 'CLI component escaped its staging prefix'

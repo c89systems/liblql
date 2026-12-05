@@ -55,7 +55,8 @@ cmake -S "$root" -B "$work/multiarch-build" -G Ninja \
   -DBUILD_TESTING=OFF -DLQL_BUILD_BINARY=OFF -DLQL_BUILD_DIRECT_PROBE=OFF \
   >"$work/multiarch.log" 2>&1 &&
 cmake --build "$work/multiarch-build" >>"$work/multiarch.log" 2>&1 &&
-cmake --install "$work/multiarch-build" --prefix "$work/multiarch-sdk" >>"$work/multiarch.log" 2>&1 || {
+CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install "$work/multiarch-build" \
+  --prefix "$work/multiarch-sdk" >>"$work/multiarch.log" 2>&1 || {
   cat "$work/multiarch.log"; fail 'multiarch SDK installation failed';
 }
 multiarch_sdk=$work/multiarch-sdk

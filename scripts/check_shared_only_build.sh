@@ -24,7 +24,7 @@ if [ -e "$build_dir/liblql.a" ]; then
 fi
 
 sh "$root/scripts/remove_path.sh" "$install_dir"
-cmake --install "$build_dir" --prefix "$install_dir"
+CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install "$build_dir" --prefix "$install_dir"
 if [ -e "$install_dir/lib/liblql.a" ]; then
   printf 'shared-only build: unexpectedly installed liblql.a\n' >&2
   exit 1
