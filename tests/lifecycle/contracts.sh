@@ -76,16 +76,22 @@ CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install "$root/build/debug" \
 # CMake accepts lowercase Debug and SDK install paths outside the CLI component.
 if [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]]; then
   mkdir "$work/other-case"
-  mkdir -p "$work/multiarch-case/relative"
-  ln -s "$work/other-case" "$work/multiarch-case/relative/build"
-  if env -u LIBLQL_TOOLCHAIN_OVERRIDE LQL_PKGCONFIG_MULTIARCH_BUILD_DIR="$work/multiarch-case" \
+  multiarch_case=$work/multiarch-case
+  fixture_build=$root/build/lifecycle-check/lowercase-debug
+  if [[ ${LIBLQL_TOOLCHAIN_OVERRIDE:-} == 1 ]]; then
+    multiarch_case+=/override
+    fixture_build=$work/lowercase-debug
+  fi
+  mkdir -p "$multiarch_case/relative"
+  ln -s "$work/other-case" "$multiarch_case/relative/build"
+  if LQL_PKGCONFIG_MULTIARCH_BUILD_DIR="$work/multiarch-case" \
     sh scripts/check_pkgconfig_multiarch.sh >"$work/multiarch.log" 2>&1; then
     fail 'multiarch accepted a symlinked build directory'
   fi
   grep -Fq 'symlinked workspace' "$work/multiarch.log" ||
     fail 'missing diagnostic for symlinked multiarch build directory'
   ln -s "$work/other-case" "$work/multiarch-alias"
-  if env -u LIBLQL_TOOLCHAIN_OVERRIDE LQL_PKGCONFIG_MULTIARCH_BUILD_DIR="$work/multiarch-alias" \
+  if LQL_PKGCONFIG_MULTIARCH_BUILD_DIR="$work/multiarch-alias" \
     sh scripts/check_pkgconfig_multiarch.sh >"$work/multiarch.log" 2>&1; then
     fail 'multiarch accepted a symlinked fixture root'
   fi
@@ -93,7 +99,6 @@ if [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]]; then
     fail 'missing diagnostic for symlinked multiarch fixture root'
   [[ -z $(ls -A "$work/other-case") ]] || fail 'multiarch wrote outside the selected case'
 
-  fixture_build=$root/build/lifecycle-check/lowercase-debug
   cmake -S "$root" -B "$fixture_build" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$root/cmake/cpkt-toolchain.cmake" \
     -DLQL_TARGET_ID=x86_64-linux-gnu -DCMAKE_BUILD_TYPE=debug \

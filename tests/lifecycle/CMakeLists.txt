@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(liblql_lifecycle_checks NONE)
 enable_testing()
-get_filename_component(root "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+get_filename_component(root "${CMAKE_CURRENT_SOURCE_DIR}/../.." REALPATH)
 set(scratch "${root}/build/tmp")
 file(MAKE_DIRECTORY "${scratch}")
 find_program(HOST_BASH bash REQUIRED)
