@@ -14,6 +14,7 @@ if [ ! -f "$lua_module_dir/lql/core.so" ]; then
   exit 1
 fi
 
+LQL_TEST_THREAD_STACK=1 GLIBC_TUNABLES=glibc.pthread.stack_cache_size=0 \
 LUA_PATH="$root/lua/?.lua;$root/lua/?/init.lua;;" \
 LUA_CPATH="$lua_module_dir/?.so;$lua_module_dir/?/core.so;;" \
   "$lua_runner" "$root/lua/tests/lql_smoke.lua"

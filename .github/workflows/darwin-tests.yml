@@ -1,0 +1,36 @@
+name: Darwin tests
+
+on:
+  push:
+    branches: ['**']
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Apple Silicon CTest
+    runs-on: macos-15
+    timeout-minutes: 12
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: '3'
+      MACOSX_DEPLOYMENT_TARGET: '15.0'
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Prepare Bash
+        run: |
+          if [ -z "$(brew list --versions bash)" ]; then
+            brew install bash
+          fi
+          printf '%s\n' "$(brew --prefix bash)/bin" >>"$GITHUB_PATH"
+      - name: Build and test
+        run: |
+          bash scripts/require-host-bash.sh
+          test "$(uname -m)" = arm64
+          export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+          cmake --preset darwin-debug -DCMAKE_C_COMPILER="$(xcrun --sdk macosx --find clang)"
+          cmake --build --preset darwin-debug
+          ctest --preset darwin-debug

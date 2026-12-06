@@ -4,6 +4,6 @@ Diagnostics:
   UnusedIncludes: None
 ---
 If:
-  PathMatch: (lua/.*\.c|tests/lua_.*\.c)
+  PathMatch: (lua/.*\.c|tests/lua_.*\.c|tools/lql_lua_runner\.c)
 CompileFlags:
   CompilationDatabase: build/debug-lua

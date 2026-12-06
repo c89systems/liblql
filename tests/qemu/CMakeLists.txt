@@ -23,7 +23,7 @@ endif()
 
 if(LQL_QEMU_SDK_PREFIX)
   enable_language(C)
-  find_package(liblql CONFIG REQUIRED
+  find_package(liblql "${LQL_QEMU_VERSION}" CONFIG REQUIRED
     PATHS "${LQL_QEMU_SDK_PREFIX}/lib/cmake/liblql"
     NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
   if(NOT liblql_VERSION STREQUAL LQL_QEMU_VERSION)

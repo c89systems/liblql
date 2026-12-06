@@ -3,17 +3,6 @@ if(NOT CPKT_TARGET_ID)
   set(CPKT_TARGET_ID "x86_64-linux-gnu" CACHE STRING "pkt.systems target id" FORCE)
 endif()
 
-if(DEFINED ENV{LIBLQL_TOOLCHAIN_OVERRIDE} AND
-   NOT "$ENV{LIBLQL_TOOLCHAIN_OVERRIDE}" STREQUAL "")
-  if(NOT "$ENV{LIBLQL_TOOLCHAIN_OVERRIDE}" STREQUAL "1")
-    message(FATAL_ERROR
-      "LIBLQL_TOOLCHAIN_OVERRIDE must be exactly 1 when bypassing Bootlin")
-  endif()
-  message(WARNING
-    "LIBLQL_TOOLCHAIN_OVERRIDE=1: using the caller-supplied compiler/toolchain")
-  return()
-endif()
-
 if(DEFINED ENV{CPKT_TOOLCHAIN_CACHE} AND NOT "$ENV{CPKT_TOOLCHAIN_CACHE}" STREQUAL "")
   include("${CMAKE_CURRENT_LIST_DIR}/LqlCachePaths.cmake")
   lql_check_cache_path("$ENV{CPKT_TOOLCHAIN_CACHE}" toolchains)

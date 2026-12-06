@@ -12,7 +12,16 @@ done
 mkdir -p "$work/checkout/scripts" "$work/checkout/build" "$work/sibling"
 mkdir -p "$work/checkout/cmake"
 cp cmake/LqlCachePaths.cmake "$work/checkout/cmake/"
-cp scripts/{check_owned_path,remove_path}.sh "$work/checkout/scripts/"
+cp scripts/{check_owned_path,remove_path,install_lua_sdk,package_output}.sh "$work/checkout/scripts/"
+mkdir "$work/sibling/sdk-scratch"
+ln -s "$work/sibling/sdk-scratch" "$work/checkout/build/sdk-parent"
+if sh "$work/checkout/scripts/install_lua_sdk.sh" "$work/checkout/build/producer" \
+  "$work/checkout/build/sdk-parent/sdk" >"$work/sdk-scratch.log" 2>&1; then
+  fail 'SDK refresh accepted a symlinked staging parent'
+fi
+grep -Fq 'symlinked workspace' "$work/sdk-scratch.log" || fail 'missing SDK scratch diagnostic'
+[[ -z $(ls -A "$work/sibling/sdk-scratch") ]] || fail 'SDK refresh wrote outside the checkout'
+unlink "$work/checkout/build/sdk-parent"
 touch "$work/checkout/source" "$work/sibling/keep"
 if sh "$work/checkout/scripts/remove_path.sh" "$work/checkout/source"; then fail 'deleted source through cleanup'; fi
 [[ -f "$work/checkout/source" ]] || fail 'source disappeared'
@@ -49,7 +58,11 @@ case "$1" in
    *refs/tags/*) [ "${FIXTURE_SYMBOLIC:-0}" = 1 ] || exit 1; echo refs/tags/other ;;
    *) echo "${FIXTURE_BRANCH:-trunk}" ;;
  esac ;;
- diff-index) [ "${FIXTURE_DIRTY:-0}" = 0 ] ;;
+ status)
+   case "${FIXTURE_DIRTY:-0}" in
+     tracked) echo ' M tracked.c' ;;
+     untracked) echo '?? untracked.c' ;;
+   esac ;;
  rev-parse) case "$2" in
    --show-toplevel) pwd -P ;;
    HEAD) echo head ;;
@@ -62,11 +75,62 @@ case "$1" in
 esac
 GIT
 chmod +x "$work/bin/git"
-env -u LQL_VERSION_OVERRIDE PATH="$work/bin:$PATH" sh "$work/checkout/scripts/check_release_commit.sh" >"$work/release.log" 2>&1
-for setting in FIXTURE_BRANCH=feature FIXTURE_DIRTY=1 FIXTURE_TAG_TYPE=tag FIXTURE_SIGNATURE=invalid \
-  LQL_VERSION_OVERRIDE=0.0.1 FIXTURE_AMBIGUOUS=1 FIXTURE_SYMBOLIC=1 FIXTURE_TAG_COMMIT=other; do
- if env -u LQL_VERSION_OVERRIDE PATH="$work/bin:$PATH" "$setting" sh "$work/checkout/scripts/check_release_commit.sh" >"$work/release.log" 2>&1; then fail "accepted invalid release: $setting"; fi
+env -u LQL_VERSION_OVERRIDE -u LQL_RELEASE_TARGETS -u LQL_DIST_DIR PATH="$work/bin:$PATH" sh "$work/checkout/scripts/check_release_commit.sh" >"$work/release.log" 2>&1
+for setting in FIXTURE_BRANCH=feature FIXTURE_DIRTY=tracked FIXTURE_DIRTY=untracked \
+  FIXTURE_TAG_TYPE=tag FIXTURE_SIGNATURE=invalid LQL_VERSION_OVERRIDE=0.0.1 \
+  LQL_RELEASE_TARGETS=x86_64-linux-gnu LQL_DIST_DIR=build/candidate \
+  FIXTURE_AMBIGUOUS=1 FIXTURE_SYMBOLIC=1 FIXTURE_TAG_COMMIT=other; do
+ if env -u LQL_VERSION_OVERRIDE -u LQL_RELEASE_TARGETS -u LQL_DIST_DIR PATH="$work/bin:$PATH" "$setting" sh "$work/checkout/scripts/check_release_commit.sh" >"$work/release.log" 2>&1; then fail "accepted invalid release: $setting"; fi
 done
+# The development CLI has a workstation loader and cannot be staged for shipment.
+CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install "$root/build/debug" \
+  --prefix "$work/development-cli" --component clql
+[[ ! -e "$work/development-cli" ]] || fail 'installed the development CLI component'
+
+# CMake accepts lowercase Debug and SDK install paths outside the CLI component.
+if [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]]; then
+  mkdir "$work/other-case"
+  multiarch_case=$work/multiarch-case
+  fixture_build=$root/build/lifecycle-check/lowercase-debug
+  mkdir -p "$multiarch_case/relative"
+  ln -s "$work/other-case" "$multiarch_case/relative/build"
+  if LQL_PKGCONFIG_MULTIARCH_BUILD_DIR="$work/multiarch-case" \
+    sh scripts/check_pkgconfig_multiarch.sh >"$work/multiarch.log" 2>&1; then
+    fail 'multiarch accepted a symlinked build directory'
+  fi
+  grep -Fq 'symlinked workspace' "$work/multiarch.log" ||
+    fail 'missing diagnostic for symlinked multiarch build directory'
+  ln -s "$work/other-case" "$work/multiarch-alias"
+  if LQL_PKGCONFIG_MULTIARCH_BUILD_DIR="$work/multiarch-alias" \
+    sh scripts/check_pkgconfig_multiarch.sh >"$work/multiarch.log" 2>&1; then
+    fail 'multiarch accepted a symlinked fixture root'
+  fi
+  grep -Fq 'symlinked workspace' "$work/multiarch.log" ||
+    fail 'missing diagnostic for symlinked multiarch fixture root'
+  [[ -z $(ls -A "$work/other-case") ]] || fail 'multiarch wrote outside the selected case'
+
+  cmake -S "$root" -B "$fixture_build" -G Ninja \
+    -DCMAKE_TOOLCHAIN_FILE="$root/cmake/cpkt-toolchain.cmake" \
+    -DLQL_TARGET_ID=x86_64-linux-gnu -DCMAKE_BUILD_TYPE=debug \
+    -DLQL_CLQL_STATIC=ON -DLQL_BUILD_DIRECT_PROBE=OFF \
+    -DCMAKE_INSTALL_BINDIR="$fixture_build/outside-cli/bin" \
+    -DCMAKE_INSTALL_DATADIR="$fixture_build/outside-cli/share"
+  cmake --build "$fixture_build" --target clql
+  case $(sed -n '/^LQL_USES_GLIBC:INTERNAL=/p' "$fixture_build/CMakeCache.txt") in
+    LQL_USES_GLIBC:INTERNAL=1)
+      cmake --build "$fixture_build" --target lql_thread_stack_test
+      ctest --test-dir "$fixture_build" -R '^lql\.thread_stack\.contract$' \
+        --stop-on-failure --output-on-failure --no-tests=error
+      ;;
+    *) fail 'the Debug fixture did not record its glibc detection result' ;;
+  esac
+  CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install "$fixture_build" \
+    --prefix "$work/portable-cli" --component clql
+  [[ -x "$work/portable-cli/bin/clql" && -f "$work/portable-cli/share/doc/clql/README.md" ]] ||
+    fail 'portable CLI component lost its package layout'
+  [[ ! -e "$fixture_build/outside-cli" ]] || fail 'CLI component escaped its staging prefix'
+fi
+
 # Exercise actual archive entrypoints under differing umasks and timestamps.
 for round in one two; do
  (
@@ -77,11 +141,41 @@ for round in one two; do
   ln -s nested/data "$work/$round/payload/link"
   touch -t 203001010000 "$work/$round/payload/nested/data"
   sh scripts/create_tar_gz.sh "$work/$round" "$work/$round.tar.gz" payload
-  LQL_DIST_DIR="$work/$round/dist" LQL_LUA_PACKAGE_BUILD_DIR="$work/$round/lua" sh scripts/package_lua.sh >"$work/$round.log" 2>&1
+  ln -s dist "$work/$round/output"
+  export LQL_DIST_DIR="$work/$round/output"
+  mkdir "$work/$round/lua"
+  printf 'locally maintained\n' >"$work/$round/lua/rockpack"
+  LQL_LUA_PACKAGE_BUILD_DIR="$work/$round/lua" sh scripts/package_lua.sh >"$work/$round.log" 2>&1
+  grep -Fxq 'locally maintained' "$work/$round/lua/rockpack" || fail 'Lua staging replaced an unrelated path'
+  [[ -z $(find "$work/$round/lua" -name 'run.*' -print -quit) ]] || fail 'Lua packaging left staging scratch'
+  sh scripts/package-verify.sh checksums
  )
 done
 cmp "$work/one.tar.gz" "$work/two.tar.gz" || fail 'tar bytes depend on staging metadata'
 for archive in "$work/one/dist/"*; do cmp "$archive" "$work/two/dist/${archive##*/}" || fail 'Lua artifact is not deterministic'; done
+
+# Give each incomplete source tarball a matching manifest and valid checksums.
+source_dist=$work/source-dist
+LQL_DIST_DIR="$source_dist" LQL_SOURCE_PACKAGE_BUILD_DIR="$work/source-stage" sh scripts/package_source.sh
+source_name=liblql-$(sh scripts/print_release_version.sh)
+mkdir "$work/source-extract"
+tar -xzf "$source_dist/$source_name.tar.gz" -C "$work/source-extract"
+source_root=$work/source-extract/$source_name
+cp "$source_root/RELEASE_MANIFEST" "$work/source-manifest"
+for path in cmake/LqlLuaSdk.cmake cmake/lua-sdk-check/CMakeLists.txt scripts/install_lua_sdk.sh; do
+  mv "$source_root/$path" "$work/missing"
+  grep -Fxv "$path" "$work/source-manifest" >"$source_root/RELEASE_MANIFEST"
+  tar -czf "$source_dist/$source_name.tar.gz" -C "$work/source-extract" "$source_name"
+  (cd "$source_dist" && sha256sum "$source_name.tar.gz" >"$source_name-CHECKSUMS")
+  if LQL_DIST_DIR="$source_dist" LQL_PACKAGE_VERIFY_DIR="$work/source-verify" \
+    sh scripts/package-verify.sh source >"$work/source.log" 2>&1; then
+    fail "source verification accepted an archive missing $path"
+  fi
+  grep -Fq "missing source payload path: $path" "$work/source.log" || {
+    cat "$work/source.log"; fail "missing source payload diagnostic for $path";
+  }
+  mv "$work/missing" "$source_root/$path"
+done
 # Target identity comes from artifact bytes as well as the chosen toolchain.
 reader=$(command -v readelf)
 cat >"$work/checkout/build/CMakeCache.txt" <<CACHE

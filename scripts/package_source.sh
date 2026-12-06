@@ -5,45 +5,19 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 
 project=liblql
-dist_dir=${LQL_DIST_DIR:-dist}
-sh "$root/scripts/check_owned_path.sh" "$dist_dir"
+. scripts/package_output.sh
 checksum_mode=${LQL_PACKAGE_CHECKSUM_MODE:-reset}
-build_dir=${LQL_SOURCE_PACKAGE_BUILD_DIR:-build/package-source}
-sh "$root/scripts/check_owned_path.sh" "$build_dir"
-version_build=build/package-source-version
-version_header=$version_build/generated/include/lql/version.h
-
-remove_path() {
-  sh "$root/scripts/remove_path.sh" "$@"
-}
-
-remove_matching_files() {
-  for path in "$@"; do
-    if [ -e "$path" ]; then
-      rm -- "$path"
-    fi
-  done
-}
-
-remove_path "$version_build"
-cmake -DLQL_VERSION_HEADER="$version_header" \
-  -P cmake/PrintLqlVersion.cmake >/dev/null
-
-if [ ! -f "$version_header" ]; then
-  printf 'package source: missing generated version header: %s\n' "$version_header" >&2
-  exit 1
+lql_source_package_output "$lql_source_rehearsal" source "${1:-release}"
+lql_check_package_staging "$lql_source_stage"
+if [ "$check_only" = 1 ]; then
+  lql_check_package_verification_workspace
+  exit 0
 fi
-version=$(sed -n 's/^#define LQL_VERSION "\(.*\)"/\1/p' "$version_header")
-if [ -z "$version" ]; then
-  printf 'package source: unable to resolve version from %s\n' "$version_header" >&2
-  exit 1
-fi
-
+version=$(sh scripts/print_release_version.sh)
 root_name=$project-$version
-stage=$build_dir/$root_name
 archive=$dist_dir/$root_name.tar.gz
-checksums=$dist_dir/$project-$version-CHECKSUMS
-manifest_tmp=$build_dir/source-files.txt
+checksums=$dist_dir/$project-$version-$checksum_suffix
+lql_check_package_destinations "$archive" "$checksums"
 
 git_root=$(git rev-parse --show-toplevel 2>/dev/null) || git_root=
 if [ -n "$git_root" ]; then
@@ -66,15 +40,12 @@ elif [ ! -f VERSION ] || [ ! -f RELEASE_MANIFEST ]; then
   exit 1
 fi
 
-remove_path "$stage"
-mkdir -p "$stage" "$dist_dir" "$build_dir"
-if [ "$checksum_mode" != "append" ]; then
-  remove_matching_files "$dist_dir"/$project-*.tar.gz \
-    "$dist_dir"/clql-*.tar.gz \
-    "$dist_dir"/$project-*-1.rockspec \
-    "$dist_dir"/$project-*-1.src.rock \
-    "$dist_dir"/$project-*-CHECKSUMS
-fi
+mkdir -p "$lql_source_stage" "$dist_dir"
+package_stage=$(mktemp -d "$lql_source_stage/run.XXXXXXXX")
+trap 'sh scripts/remove_path.sh "$package_stage"' EXIT
+stage=$package_stage/$root_name
+manifest_tmp=$package_stage/source-files.txt
+mkdir "$stage"
 
 if [ "$git_root" = "$(pwd -P)" ]; then
   git ls-files --cached --modified
@@ -103,15 +74,6 @@ printf '%s\n' "$version" >"$stage/VERSION"
   printf '%s\n' VERSION RELEASE_MANIFEST
 } | sort -u >"$stage/RELEASE_MANIFEST"
 
-sh scripts/create_tar_gz.sh "$build_dir" "$archive" "$root_name"
-
-(
-  cd "$dist_dir"
-  if [ "$checksum_mode" = "append" ]; then
-    sha256sum "$(basename "$archive")" >>"$(basename "$checksums")"
-  else
-    sha256sum "$(basename "$archive")" >"$(basename "$checksums")"
-  fi
-)
+lql_write_package "$checksums" "$checksum_mode" "${archive##*/}"
 
 printf 'package source: wrote %s\n' "$archive"

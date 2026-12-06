@@ -1,10 +1,21 @@
 cmake_minimum_required(VERSION 3.20)
 project(liblql_lifecycle_checks NONE)
 enable_testing()
-get_filename_component(root "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+get_filename_component(root "${CMAKE_CURRENT_SOURCE_DIR}/../.." REALPATH)
 set(scratch "${root}/build/tmp")
 file(MAKE_DIRECTORY "${scratch}")
 find_program(HOST_BASH bash REQUIRED)
+add_test(NAME lifecycle.clangd COMMAND "${CMAKE_COMMAND}"
+  "-DROOT=${root}" -P "${CMAKE_CURRENT_SOURCE_DIR}/clangd.cmake")
+set_tests_properties(lifecycle.clangd PROPERTIES
+  TIMEOUT 60 LABELS "integration;local")
+foreach(check install_tree pkgconfig_multiarch)
+  add_test(NAME lifecycle.${check}
+    COMMAND sh "${root}/scripts/check_${check}.sh")
+  set_tests_properties(lifecycle.${check} PROPERTIES
+    TIMEOUT 180 RUN_SERIAL TRUE LABELS "packaging;local"
+    WORKING_DIRECTORY "${root}" ENVIRONMENT "TMPDIR=${scratch}")
+endforeach()
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
   add_test(NAME lifecycle.toolchains
     COMMAND "${HOST_BASH}" "${root}/scripts/test-cpkt-toolchain-resolvers.sh")
@@ -24,29 +35,20 @@ add_test(NAME lifecycle.integration
 set_tests_properties(lifecycle.integration PROPERTIES
   TIMEOUT 30 RUN_SERIAL TRUE LABELS "integration;local"
   ENVIRONMENT "TMPDIR=${scratch}")
-foreach(check dependency_cache tar contracts feedback darwin_config)
+foreach(check dependency_cache tar contracts feedback)
   if(check STREQUAL "dependency_cache")
     set(script "${root}/scripts/test_dependency_cache_config.sh")
   elseif(check STREQUAL "tar")
     set(script "${root}/scripts/check_tar_portability.sh")
   elseif(check STREQUAL "contracts")
     set(script "${CMAKE_CURRENT_SOURCE_DIR}/contracts.sh")
-  elseif(check STREQUAL "feedback")
-    set(script "${CMAKE_CURRENT_SOURCE_DIR}/feedback.sh")
   else()
-    set(script "${CMAKE_CURRENT_SOURCE_DIR}/darwin-config.sh")
+    set(script "${CMAKE_CURRENT_SOURCE_DIR}/feedback.sh")
   endif()
   add_test(NAME lifecycle.${check} COMMAND "${HOST_BASH}" "${script}")
   set_tests_properties(lifecycle.${check} PROPERTIES
     TIMEOUT 60 RUN_SERIAL TRUE LABELS "integration;local"
     WORKING_DIRECTORY "${root}" ENVIRONMENT "TMPDIR=${scratch}")
-endforeach()
-foreach(mode local local-spaces global mixed explicit-only)
-  add_test(NAME lifecycle.version_cache.${mode}
-    COMMAND "${HOST_BASH}" "${CMAKE_CURRENT_SOURCE_DIR}/version-cache.sh" "${mode}")
-  set_tests_properties(lifecycle.version_cache.${mode} PROPERTIES
-    TIMEOUT 60 RUN_SERIAL TRUE LABELS "integration;local"
-    ENVIRONMENT "TMPDIR=${scratch}")
 endforeach()
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
   add_test(NAME lifecycle.qemu

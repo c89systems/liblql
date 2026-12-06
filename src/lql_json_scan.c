@@ -269,6 +269,9 @@ static void lql_json_match_start(lql_json_scan *scan, unsigned long active,
   scan->match_case_need = 0u;
   scan->match_key = key;
   scan->match_path_segment = path_segment;
+  if (active == 0ul) {
+    return;
+  }
   for (i = 0u; i < scan->flat_term_count; ++i) {
     if ((active & (1ul << i)) != 0ul) {
       scan->match_pos[i] = 0u;
@@ -3314,8 +3317,8 @@ static lql_status lql_json_skip_string_fast(lql_json_scan *scan) {
     }
     span = scan->buffer + scan->offset;
     span_len = lql_json_plain_ascii_span(span, scan->length - scan->offset);
-    if (span_len != 0u) {
-      scan->offset += span_len;
+    scan->offset += span_len;
+    if (scan->offset == scan->length) {
       continue;
     }
     value = (int)scan->buffer[scan->offset++];
@@ -3555,6 +3558,8 @@ static lql_status lql_json_string(lql_json_scan *scan) {
           (scan->temporal_range_active & ~scan->temporal_range_failed) != 0ul) {
         lql_json_match_span(scan, span, span_len);
       }
+    }
+    if (scan->offset == scan->length) {
       continue;
     }
     value = (int)scan->buffer[scan->offset++];
@@ -4095,26 +4100,11 @@ static lql_status lql_json_object(lql_json_scan *scan) {
       if (status != LQL_STATUS_OK ||
           (status = lql_json_skip_space(scan)) != LQL_STATUS_OK ||
           (status = lql_json_take_expected(scan, ':')) != LQL_STATUS_OK ||
-          (status = lql_json_skip_space(scan)) != LQL_STATUS_OK ||
-          (status = lql_json_skip_value_fast(scan)) != LQL_STATUS_OK ||
-          (status = lql_json_skip_space(scan)) != LQL_STATUS_OK ||
-          (status = lql_json_take(scan, &value)) != LQL_STATUS_OK) {
+          (status = lql_json_skip_space(scan)) != LQL_STATUS_OK) {
         return status;
       }
-      if (value == '}') {
-        --scan->depth;
-        return LQL_STATUS_OK;
-      }
-      if (value != ',') {
-        lql_json_error(scan, "JSON object member separator is missing");
-        return LQL_STATUS_JSON_ERROR;
-      }
-      status = lql_json_skip_space(scan);
-      if (status != LQL_STATUS_OK ||
-          (status = lql_json_peek(scan, &value)) != LQL_STATUS_OK) {
-        return status;
-      }
-      continue;
+      status = lql_json_skip_value_fast(scan);
+      goto member_done;
     }
     key_active = 0ul;
     ordinary_key_matches = 0ul;
@@ -4187,8 +4177,16 @@ static lql_status lql_json_object(lql_json_scan *scan) {
         (status = lql_json_skip_space(scan)) != LQL_STATUS_OK ||
         (status = lql_json_take_expected(scan, ':')) != LQL_STATUS_OK ||
         (status = lql_json_copy_byte(scan, ':')) != LQL_STATUS_OK ||
-        (status = lql_json_skip_space(scan)) != LQL_STATUS_OK ||
-        (status = lql_json_peek(scan, &value)) != LQL_STATUS_OK) {
+        (status = lql_json_skip_space(scan)) != LQL_STATUS_OK) {
+      return status;
+    }
+    if (scan->writer == NULL &&
+        (key_matches | recursive_terms | key_captures) == 0ul) {
+      status = lql_json_skip_value_fast(scan);
+      goto member_done;
+    }
+    status = lql_json_peek(scan, &value);
+    if (status != LQL_STATUS_OK) {
       return status;
     }
     if ((value == '{' || value == '[') &&
@@ -4373,10 +4371,6 @@ static lql_status lql_json_object(lql_json_scan *scan) {
         lql_json_number_range_start(scan, 0ul);
         lql_json_match_start(scan, 0ul, 0, 0u);
       }
-    } else if (scan->writer == NULL && key_matches == 0ul &&
-               descendants == 0ul && recursive_terms == 0ul &&
-               capture_values == 0ul && capture_descendants == 0ul) {
-      status = lql_json_skip_value_fast(scan);
     } else {
       status = lql_json_value(scan);
     }
@@ -4397,6 +4391,7 @@ static lql_status lql_json_object(lql_json_scan *scan) {
       scan->recursive_active[object_depth + 1u] = 0ul;
       scan->capture_path_active[object_depth + 1u] = 0ul;
     }
+  member_done:
     if (status != LQL_STATUS_OK ||
         (status = lql_json_skip_space(scan)) != LQL_STATUS_OK ||
         (status = lql_json_take(scan, &value)) != LQL_STATUS_OK) {

@@ -11,33 +11,13 @@ include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  if(DEFINED ENV{LIBLQL_TOOLCHAIN_OVERRIDE} AND
-     "$ENV{LIBLQL_TOOLCHAIN_OVERRIDE}" STREQUAL "1")
-    message(WARNING
-      "LIBLQL_TOOLCHAIN_OVERRIDE=1: accepting caller-supplied Linux toolchain")
-  elseif(NOT DEFINED CPKT_SOURCE OR NOT CPKT_SOURCE STREQUAL "bootlin" OR
-         NOT DEFINED CPKT_ROOT)
-    message(FATAL_ERROR
-      "liblql Linux builds require the pinned Bootlin toolchain; set LIBLQL_TOOLCHAIN_OVERRIDE=1 only for an explicit caller-supplied override")
-  else()
-    string(FIND "${CMAKE_C_COMPILER}" "${CPKT_ROOT}/bin/"
-           LQL_BOOTLIN_COMPILER_PREFIX)
-    if(LQL_BOOTLIN_COMPILER_PREFIX EQUAL 0)
-      set(LQL_LIFECYCLE_COMPILER_ACCEPTED TRUE)
-    elseif(DEFINED CPKT_AFLPP_ACTIVE AND CPKT_AFLPP_ACTIVE AND
-           DEFINED CPKT_AFL_CC AND CMAKE_C_COMPILER STREQUAL CPKT_AFL_CC)
-      # AFL++ is built from and delegates to this same selected Bootlin GCC.
-      set(LQL_LIFECYCLE_COMPILER_ACCEPTED TRUE)
-    else()
-      set(LQL_LIFECYCLE_COMPILER_ACCEPTED FALSE)
-    endif()
-    if(NOT LQL_LIFECYCLE_COMPILER_ACCEPTED)
-      message(FATAL_ERROR
-        "liblql Linux builds require the pinned Bootlin toolchain; set LIBLQL_TOOLCHAIN_OVERRIDE=1 only for an explicit caller-supplied override")
-    elseif(NOT CMAKE_C_COMPILER_ID STREQUAL "GNU")
-      message(FATAL_ERROR
-        "liblql Linux Bootlin builds require GCC")
-    endif()
+  string(FIND "${CMAKE_C_COMPILER}" "${CPKT_ROOT}/bin/" bootlin_compiler_prefix)
+  # The AFL++ driver delegates to the same pinned Bootlin GCC.
+  if(NOT CPKT_SOURCE STREQUAL "bootlin" OR NOT CPKT_ROOT OR
+     NOT CMAKE_C_COMPILER_ID STREQUAL "GNU" OR
+     (NOT bootlin_compiler_prefix EQUAL 0 AND
+      NOT (CPKT_AFLPP_ACTIVE AND CMAKE_C_COMPILER STREQUAL CPKT_AFL_CC)))
+    message(FATAL_ERROR "liblql Linux builds require the pinned Bootlin toolchain; use make build or the project CMake presets")
   endif()
 endif()
 
@@ -60,6 +40,10 @@ function(lql_set_test_contract name labels timeout)
   set_tests_properties(${name} PROPERTIES
     LABELS "${labels}"
     TIMEOUT ${timeout})
+  if(TARGET lql_test_stack)
+    set_tests_properties(${name} PROPERTIES
+      ENVIRONMENT "$<$<CONFIG:Debug>:LQL_TEST_THREAD_STACK=1;GLIBC_TUNABLES=glibc.pthread.stack_cache_size=0>")
+  endif()
 endfunction()
 
 option(LQL_BUILD_STATIC "Build static liblql" ON)
@@ -72,7 +56,6 @@ option(LQL_BUILD_LUA "Build Lua 5.5 facade module" OFF)
 option(LQL_INSTALL "Install liblql SDK artifacts" ON)
 set(LQL_LUA_SDK_PREFIX "" CACHE PATH "Installed liblql SDK prefix used to build the Lua module")
 set(LQL_VERSION_OVERRIDE "" CACHE STRING "Version override")
-set(LQL_DIST_DIR "dist" CACHE PATH "Release artifact output directory")
 
 if(NOT LQL_BUILD_STATIC AND NOT LQL_BUILD_SHARED)
   message(FATAL_ERROR "Enable LQL_BUILD_STATIC or LQL_BUILD_SHARED")
@@ -84,8 +67,32 @@ endif()
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(LqlDependencyCache)
 include(LqlVersion)
+include(LqlSdkVersion)
 include(LqlDevelopmentRuntime)
 include(LqlLuaRuntime)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  get_property(lql_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+  string(TOUPPER "${CMAKE_BUILD_TYPE}" lql_build_type)
+  if(BUILD_TESTING OR lql_build_type STREQUAL "DEBUG" OR lql_multi_config)
+    find_package(Threads REQUIRED)
+  endif()
+  if(lql_build_type STREQUAL "DEBUG" OR lql_multi_config)
+    include(CheckCSourceCompiles)
+    check_c_source_compiles([=[
+      #include <features.h>
+      #ifndef __GLIBC__
+      #error This test configuration targets glibc
+      #endif
+      int main(void) { return 0; }
+    ]=] LQL_USES_GLIBC)
+    if(LQL_USES_GLIBC)
+      add_library(lql_test_stack OBJECT EXCLUDE_FROM_ALL tests/glibc_test_stack.c)
+      target_link_libraries(lql_test_stack PRIVATE Threads::Threads)
+      lql_configure_c89_target(lql_test_stack)
+    endif()
+  endif()
+endif()
 
 get_filename_component(LQL_INSTALL_PREFIX_ABS "${CMAKE_INSTALL_PREFIX}" ABSOLUTE)
 if(IS_ABSOLUTE "${CMAKE_INSTALL_LIBDIR}")
@@ -143,10 +150,9 @@ configure_file(cmake/liblql.pc.in
 configure_package_config_file(cmake/liblqlConfig.cmake.in
   "${CMAKE_CURRENT_BINARY_DIR}/liblqlConfig.cmake"
   INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/liblql")
-write_basic_package_version_file(
+lql_write_sdk_version_file(
   "${CMAKE_CURRENT_BINARY_DIR}/liblqlConfigVersion.cmake"
-  VERSION "${LQL_RESOLVED_VERSION}"
-  COMPATIBILITY SameMajorVersion)
+  "${LQL_RESOLVED_VERSION}")
 
 add_library(lql_common OBJECT
   src/lql.c
@@ -257,7 +263,6 @@ if(BUILD_TESTING)
   add_test(NAME lql.selector_ast COMMAND lql_selector_ast_test)
   lql_set_test_contract(lql.selector_ast "unit;local" 10)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    find_package(Threads REQUIRED)
     add_executable(lql_thread_stack_test tests/thread_stack_test.c)
     target_link_libraries(lql_thread_stack_test PRIVATE
       ${LQL_INTERNAL_LIBRARY} Threads::Threads)
@@ -268,6 +273,17 @@ if(BUILD_TESTING)
     add_test(NAME lql.thread_stack.small COMMAND lql_thread_stack_test small)
     lql_set_test_contract(lql.thread_stack.default "integration;local" 30)
     lql_set_test_contract(lql.thread_stack.small "integration;local" 30)
+    if(TARGET lql_test_stack AND
+       CMAKE_SYSTEM_PROCESSOR STREQUAL CMAKE_HOST_SYSTEM_PROCESSOR AND
+       NOT CMAKE_CROSSCOMPILING_EMULATOR)
+      if(lql_multi_config)
+        set(lql_stack_test_configurations CONFIGURATIONS Debug)
+      endif()
+      add_test(NAME lql.thread_stack.contract
+        COMMAND lql_thread_stack_test contract
+        ${lql_stack_test_configurations})
+      lql_set_test_contract(lql.thread_stack.contract "integration;local" 10)
+    endif()
   endif()
 endif()
 
@@ -304,24 +320,12 @@ if(LQL_BUILD_FUZZERS)
 endif()
 
 if(LQL_BUILD_LUA)
-  find_package(PkgConfig REQUIRED)
-  if(LQL_LUA_SDK_PREFIX)
-    set(ENV{PKG_CONFIG_PATH}
-        "${LQL_LUA_SDK_PREFIX}/${CMAKE_INSTALL_LIBDIR}/pkgconfig:$ENV{PKG_CONFIG_PATH}")
-  endif()
-  pkg_check_modules(LIBLQL REQUIRED liblql)
-  if(NOT LIBLQL_LIBRARY_DIRS OR NOT LIBLQL_INCLUDE_DIRS)
-    message(FATAL_ERROR "liblql pkg-config did not report the installed SDK paths")
-  endif()
-  find_library(LQL_LUA_SDK_LIBRARY NAMES lql
-    PATHS ${LIBLQL_LIBRARY_DIRS}
-    NO_DEFAULT_PATH
-    NO_CMAKE_FIND_ROOT_PATH)
-  if(NOT LQL_LUA_SDK_LIBRARY)
-    message(FATAL_ERROR "liblql pkg-config did not report a usable shared library")
-  endif()
+  include(LqlLuaSdk)
+  set(lql_lua_sdk_definitions "$<$<STREQUAL:${liblql_VERSION},0.0.0>:LQL_ALLOW_UNVERSIONED_SDK>")
   lql_prepare_lua_runtime(LQL_LUA_SOURCE_DIR)
-  file(GLOB LQL_LUA_RUNTIME_SOURCES CONFIGURE_DEPENDS
+  set(LQL_LUA_INCLUDE_DIR "${LQL_LUA_SOURCE_DIR}/src" CACHE INTERNAL "Headers from the prepared Lua runtime")
+  # The pinned archive fixes the runtime source list at configure time.
+  file(GLOB LQL_LUA_RUNTIME_SOURCES
     "${LQL_LUA_SOURCE_DIR}/src/*.c")
   list(REMOVE_ITEM LQL_LUA_RUNTIME_SOURCES
     "${LQL_LUA_SOURCE_DIR}/src/lua.c"
@@ -329,7 +333,7 @@ if(LQL_BUILD_LUA)
   add_library(lql_lua_runtime STATIC ${LQL_LUA_RUNTIME_SOURCES})
   set_target_properties(lql_lua_runtime PROPERTIES POSITION_INDEPENDENT_CODE ON)
   target_include_directories(lql_lua_runtime PUBLIC
-    "${LQL_LUA_SOURCE_DIR}/src")
+    "${LQL_LUA_INCLUDE_DIR}")
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_compile_definitions(lql_lua_runtime PRIVATE LUA_USE_LINUX)
   endif()
@@ -338,31 +342,32 @@ if(LQL_BUILD_LUA)
   set_target_properties(lql_lua_core PROPERTIES
     PREFIX ""
     OUTPUT_NAME core
+    NO_SYSTEM_FROM_IMPORTED TRUE
     SKIP_BUILD_RPATH TRUE
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/lua/lql")
-  target_link_libraries(lql_lua_core PRIVATE "${LQL_LUA_SDK_LIBRARY}")
+  target_link_libraries(lql_lua_core PRIVATE liblql::lql_shared)
+  target_compile_definitions(lql_lua_core PRIVATE "${lql_lua_sdk_definitions}")
   target_include_directories(lql_lua_core SYSTEM PRIVATE
-    "${LQL_LUA_SOURCE_DIR}/src")
-  target_include_directories(lql_lua_core PRIVATE ${LIBLQL_INCLUDE_DIRS})
+    "${LQL_LUA_INCLUDE_DIR}")
   lql_configure_c89_target(lql_lua_core)
 
   add_executable(lql_lua_runner tools/lql_lua_runner.c)
-  set_target_properties(lql_lua_runner PROPERTIES ENABLE_EXPORTS ON)
+  set_target_properties(lql_lua_runner PROPERTIES ENABLE_EXPORTS ON NO_SYSTEM_FROM_IMPORTED TRUE)
   target_include_directories(lql_lua_runner SYSTEM PRIVATE
-    "${LQL_LUA_SOURCE_DIR}/src")
-  target_include_directories(lql_lua_runner PRIVATE ${LIBLQL_INCLUDE_DIRS})
+    "${LQL_LUA_INCLUDE_DIR}")
   target_link_libraries(lql_lua_runner PRIVATE lql_lua_runtime
-    "${LQL_LUA_SDK_LIBRARY}")
-  lql_configure_development_runtime(lql_lua_runner ${LIBLQL_LIBRARY_DIRS})
+    liblql::lql_shared)
+  lql_configure_development_runtime(lql_lua_runner "$<TARGET_FILE_DIR:liblql::lql_shared>")
   if(BUILD_TESTING)
     add_executable(lql_lua_fault_test tests/lua_fault_test.c lua/lql_core.c)
+    set_target_properties(lql_lua_fault_test PROPERTIES NO_SYSTEM_FROM_IMPORTED TRUE)
     target_include_directories(lql_lua_fault_test SYSTEM PRIVATE
-      "${LQL_LUA_SOURCE_DIR}/src")
-    target_include_directories(lql_lua_fault_test PRIVATE ${LIBLQL_INCLUDE_DIRS})
+      "${LQL_LUA_INCLUDE_DIR}")
     target_link_libraries(lql_lua_fault_test PRIVATE lql_lua_runtime
-      "${LQL_LUA_SDK_LIBRARY}")
+      liblql::lql_shared)
+    target_compile_definitions(lql_lua_fault_test PRIVATE "${lql_lua_sdk_definitions}")
     lql_configure_c89_target(lql_lua_fault_test)
-    lql_configure_development_runtime(lql_lua_fault_test ${LIBLQL_LIBRARY_DIRS})
+    lql_configure_development_runtime(lql_lua_fault_test "$<TARGET_FILE_DIR:liblql::lql_shared>")
     add_test(NAME lql.lua.faults COMMAND lql_lua_fault_test
       "${CMAKE_CURRENT_SOURCE_DIR}/lua/tests/lql_faults.lua")
     lql_set_test_contract(lql.lua.faults "unit;integration;local" 60)
@@ -379,9 +384,39 @@ if(LQL_BUILD_LUA)
     add_test(NAME lql.lua.sdk_prefix
       COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/lua_sdk_prefix.sh")
     lql_set_test_contract(lql.lua.sdk_prefix "integration;local" 60)
-    set_tests_properties(lql.lua.sdk_prefix PROPERTIES RUN_SERIAL TRUE)
+    # This fixture invokes Make. Its shell sets the stack environment only
+    # when it runs the application under test.
+    set_tests_properties(lql.lua.sdk_prefix PROPERTIES RUN_SERIAL TRUE ENVIRONMENT "")
   endif()
 endif()
+
+# Managed SDK staging requires a relocatable install tree. Generate the check
+# from the effective GNUInstallDirs values also used by the install rules.
+set(lql_sdk_stage_error "")
+if(NOT LQL_INSTALL OR NOT LQL_BUILD_SHARED)
+  set(lql_sdk_stage_error "Configure with LQL_INSTALL and LQL_BUILD_SHARED enabled")
+else()
+  set(lql_sdk_destinations INCLUDEDIR LIBDIR DATADIR)
+  if(WIN32)
+    list(APPEND lql_sdk_destinations BINDIR)
+  endif()
+  foreach(kind IN LISTS lql_sdk_destinations)
+    set(destination "${CMAKE_INSTALL_${kind}}")
+    cmake_path(NORMAL_PATH destination OUTPUT_VARIABLE normalized)
+    if(IS_ABSOLUTE "${destination}" OR normalized MATCHES "^[.][.](/|$)")
+      string(APPEND lql_sdk_stage_error " CMAKE_INSTALL_${kind}")
+    endif()
+  endforeach()
+  if(lql_sdk_stage_error)
+    string(PREPEND lql_sdk_stage_error "SDK destinations must stay relative to the install prefix. Fix:")
+  endif()
+endif()
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/check-sdk-stage.cmake" CONTENT
+  "if(NOT \"${lql_sdk_stage_error}\" STREQUAL \"\")\n  message(FATAL_ERROR \"${lql_sdk_stage_error}\")\nendif()\n")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/sdk-stage-libdir.txt"
+  CONTENT "${CMAKE_INSTALL_LIBDIR}\n")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/sdk-stage-readelf.txt"
+  CONTENT "${CMAKE_READELF}\n")
 
 if(LQL_INSTALL)
   install(DIRECTORY include/lql
@@ -390,6 +425,8 @@ if(LQL_INSTALL)
           DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/lql")
   install(FILES LICENSE README.md
           DESTINATION "${CMAKE_INSTALL_DATADIR}/doc/liblql")
+  install(FILES docs/liblql-self-contained-execution-spec.md
+          DESTINATION "${CMAKE_INSTALL_DATADIR}/doc/liblql/docs")
   install(FILES "${CMAKE_CURRENT_BINARY_DIR}/liblql.pc"
           DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig")
   install(FILES
@@ -410,6 +447,18 @@ if(LQL_INSTALL)
   install(EXPORT liblqlTargets
           NAMESPACE liblql::
           DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/liblql")
+  # Packaging selects the portable CLI lane, with no development loader/RPATH.
+  if(LQL_BUILD_BINARY AND LQL_CLQL_STATIC)
+    # This component has a fixed archive layout, independent of SDK destinations.
+    install(TARGETS clql RUNTIME DESTINATION bin
+            COMPONENT clql EXCLUDE_FROM_ALL)
+    install(FILES LICENSE README.md
+            DESTINATION share/doc/clql
+            COMPONENT clql EXCLUDE_FROM_ALL)
+    install(FILES docs/liblql-self-contained-execution-spec.md
+            DESTINATION share/doc/clql/docs
+            COMPONENT clql EXCLUDE_FROM_ALL)
+  endif()
 endif()
 
 if(BUILD_TESTING)

@@ -521,8 +521,8 @@ static void test_string_terms(lql *ctx) {
                      "contains{field=/msg,any=true|null|1}", 0, &selector)) {
     if (root_kind(ctx, "contains_any_scalar_text_needles", selector,
                   LQL_SELECTOR_NODE_CONTAINS, &root) &&
-        expect_string_term(ctx, "contains_any_scalar_text_needles", root, "/msg",
-                           0, "", 0, 3u)) {
+        expect_string_term(ctx, "contains_any_scalar_text_needles", root,
+                           "/msg", 0, "", 0, 3u)) {
       expect_string_any(ctx, "contains_any_scalar_text_needles", root, 0u,
                         "true");
       expect_string_any(ctx, "contains_any_scalar_text_needles", root, 1u,
@@ -739,8 +739,8 @@ static void test_range_date_in_exists(lql *ctx) {
     }
     json = selector_json(ctx, "range_huge_number_json", selector);
     if (json != NULL) {
-      if (strstr(json, "\"gt\":1e400") == NULL) {
-        fail("range_huge_number_json", "huge number was not preserved");
+      if (strcmp(json, "{\"range\":{\"field\":\"/v\",\"gt\":1e400}}") != 0) {
+        fail("range_huge_number_json", "unexpected numeric range JSON");
       }
       free(json);
     }
@@ -752,6 +752,7 @@ static void test_range_date_in_exists(lql *ctx) {
                      "range{f=/timestamp,gte=\" 2026-03-05T10:28:21Z "
                      "\",lt=\"2026-03-05T10:30:00Z\"}",
                      0, &selector)) {
+    char *json;
     if (root_kind(ctx, "range_datetime", selector, LQL_SELECTOR_NODE_RANGE,
                   &root) &&
         expect_ok("range_datetime",
@@ -763,6 +764,15 @@ static void test_range_date_in_exists(lql *ctx) {
           !view_eq(range.lt.datetime, "2026-03-05T10:30:00Z")) {
         fail("range_datetime", "unexpected datetime range");
       }
+    }
+    json = selector_json(ctx, "range_datetime_json", selector);
+    if (json != NULL) {
+      if (strcmp(json, "{\"range\":{\"field\":\"/timestamp\","
+                       "\"gte\":\"2026-03-05T10:28:21Z\","
+                       "\"lt\":\"2026-03-05T10:30:00Z\"}}") != 0) {
+        fail("range_datetime_json", "unexpected datetime range JSON");
+      }
+      free(json);
     }
     ctx->selector_destroy(ctx, selector);
   }

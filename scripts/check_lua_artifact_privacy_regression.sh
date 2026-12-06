@@ -1,85 +1,96 @@
 #!/bin/sh
 set -eu
 
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+cd "$root"
 work=${LQL_LUA_PRIVACY_REGRESSION_DIR:-"$root/build/lua-privacy-regression"}
-project=liblql
+sh scripts/check_owned_path.sh --no-symlinks "$work"
+mkdir -p "$work"
+work=$(mktemp -d "$work/run.XXXXXXXX")
+trap 'sh scripts/remove_path.sh "$work"' EXIT
 
-artifact_version() {
-  manifest=$(find "$1" -maxdepth 1 -name "$project-*-CHECKSUMS" -type f | sort | sed -n '1p')
-  basename "$manifest" | sed "s/^$project-//;s/-CHECKSUMS\$//"
+baseline=$work/baseline
+LQL_DIST_DIR="$baseline" sh scripts/package_lua.sh >/dev/null
+manifest=$(basename "$baseline"/liblql-*-CHECKSUMS)
+version=${manifest#liblql-}
+version=${version%-CHECKSUMS}
+source_root=liblql-lua-$version
+archive=$source_root.tar.gz
+rockspec=liblql-$version-1.rockspec
+rock=liblql-$version-1.src.rock
+
+prepare_case() {
+  name=$1
+  case_dir=$work/$name
+  dist=$case_dir/dist
+  mutate=$case_dir/mutate
+  mkdir -p "$dist" "$mutate"
+  cp "$baseline/"* "$dist/"
 }
 
-refresh_checksums() {
-  dist=$1
-  version=$2
-  (
-    cd "$dist"
-    sha256sum \
-      "$project-lua-$version.tar.gz" \
-      "$project-$version-1.rockspec" \
-      "$project-$version-1.src.rock" >"$project-$version-CHECKSUMS"
-  )
+repack_rock() (
+  cd "$dist"
+  rm -- "$rock"
+  zip -X -q "$rock" "$rockspec" "$archive"
+)
+
+repack_source() {
+  sh scripts/create_tar_gz.sh "$mutate" "$dist/$archive" "$source_root"
+  repack_rock
 }
 
 expect_verify_failure() {
-  name=$1
-  dist=$2
-  if LQL_DIST_DIR="$dist" sh "$root/scripts/package-verify.sh" lua >/dev/null 2>&1; then
-    printf 'lua privacy regression: expected verification failure for %s\n' "$name" >&2
+  (
+    cd "$dist"
+    sha256sum "$archive" "$rockspec" "$rock" >"$manifest"
+  )
+  log=$case_dir/verify.log
+  if LQL_DIST_DIR="$dist" sh scripts/package-verify.sh lua >"$log" 2>&1 ||
+    ! grep -Fq "$1" "$log"; then
+    cat "$log" >&2
+    printf 'lua privacy regression: expected %s to report %s\n' "$name" "$1" >&2
     exit 1
   fi
   printf 'lua privacy regression: %s rejected as expected\n' "$name"
 }
 
-build_case() {
-  name=$1
-  dist=$work/$name/dist
-  sh "$root/scripts/remove_path.sh" "$work/$name"
-  mkdir -p "$dist"
-  LQL_DIST_DIR="$dist" sh "$root/scripts/package_lua.sh" >/dev/null
-  version=$(artifact_version "$dist")
-  printf '%s\n' "$version"
-}
+prepare_case rockspec-home-file-url
+printf '%s\n' "-- file://${HOME:-/home}/liblql-leak" >>"$dist/$rockspec"
+repack_rock
+expect_verify_failure 'local path leaked into Lua rockspec'
 
-version=$(build_case rockspec-home-file-url)
-dist=$work/rockspec-home-file-url/dist
-printf '%s\n' "-- file://${HOME:-/home}/liblql-leak" >>"$dist/$project-$version-1.rockspec"
-refresh_checksums "$dist" "$version"
-expect_verify_failure rockspec-home-file-url "$dist"
+prepare_case lua-source-repo-file-url
+tar -xzf "$dist/$archive" -C "$mutate"
+printf 'file://%s/lua/lql_core.c\n' "$root" >"$mutate/$source_root/LEAK"
+printf 'LEAK\n' >>"$mutate/$source_root/RELEASE_MANIFEST"
+repack_source
+expect_verify_failure 'repository path leaked into'
 
-version=$(build_case lua-source-repo-file-url)
-dist=$work/lua-source-repo-file-url/dist
-mutate=$work/lua-source-repo-file-url/mutate
-mkdir -p "$mutate"
-tar -xzf "$dist/$project-lua-$version.tar.gz" -C "$mutate"
-printf 'file://%s/lua/lql_core.c\n' "$root" >"$mutate/$project-lua-$version/LEAK"
-tar -C "$mutate" --sort=name --owner=0 --group=0 --numeric-owner \
-  -czf "$dist/$project-lua-$version.tar.gz" "$project-lua-$version"
-refresh_checksums "$dist" "$version"
-expect_verify_failure lua-source-repo-file-url "$dist"
+prepare_case lua-source-package-manager-temp
+tar -xzf "$dist/$archive" -C "$mutate"
+printf '/tmp/luarocks-build-liblql\n' >"$mutate/$source_root/LEAK"
+printf 'LEAK\n' >>"$mutate/$source_root/RELEASE_MANIFEST"
+repack_source
+expect_verify_failure 'local path leaked into Lua source rock'
 
-version=$(build_case lua-source-package-manager-temp)
-dist=$work/lua-source-package-manager-temp/dist
-mutate=$work/lua-source-package-manager-temp/mutate
-mkdir -p "$mutate"
-tar -xzf "$dist/$project-lua-$version.tar.gz" -C "$mutate"
-printf '/tmp/luarocks-build-liblql\n' >"$mutate/$project-lua-$version/LEAK"
-tar -C "$mutate" --sort=name --owner=0 --group=0 --numeric-owner \
-  -czf "$dist/$project-lua-$version.tar.gz" "$project-lua-$version"
-refresh_checksums "$dist" "$version"
-expect_verify_failure lua-source-package-manager-temp "$dist"
+for kind in symlink hardlink; do
+  prepare_case "lua-source-unlisted-$kind"
+  tar -xzf "$dist/$archive" -C "$mutate"
+  if [ "$kind" = symlink ]; then
+    ln -s LICENSE "$mutate/$source_root/UNLISTED"
+  else
+    ln "$mutate/$source_root/LICENSE" "$mutate/$source_root/UNLISTED"
+  fi
+  repack_source
+  expect_verify_failure 'Lua source archive contains a link or special file'
+done
 
-version=$(build_case src-rock-live-worktree-path)
-dist=$work/src-rock-live-worktree-path/dist
-mutate=$work/src-rock-live-worktree-path/mutate
-mkdir -p "$mutate"
-unzip -q "$dist/$project-$version-1.src.rock" -d "$mutate"
+prepare_case src-rock-live-worktree-path
 printf '%s/lua/lql_core.c\n' "$root" >"$mutate/LEAK"
-(
-  cd "$mutate"
-  zip -X -q "$dist/$project-$version-1.src.rock" \
-    "$project-$version-1.rockspec" "$project-lua-$version.tar.gz" LEAK
-)
-refresh_checksums "$dist" "$version"
-expect_verify_failure src-rock-live-worktree-path "$dist"
+(cd "$mutate" && zip -X -q "$dist/$rock" LEAK)
+expect_verify_failure 'local path leaked into Lua source rock'
+
+prepare_case src-rock-unlisted-file
+: >"$mutate/UNLISTED"
+(cd "$mutate" && zip -X -q "$dist/$rock" UNLISTED)
+expect_verify_failure 'Lua source rock contains unexpected payload entries'

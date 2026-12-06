@@ -8,8 +8,7 @@ for path in "$@"; do
     continue
   fi
   if [ -d "$path" ] && [ ! -L "$path" ]; then
-    find "$path" ! -type d -exec rm -- {} \;
-    find "$path" -depth -type d -exec rmdir -- {} \;
+    find "$path" -depth -delete
   else
     rm -- "$path"
   fi

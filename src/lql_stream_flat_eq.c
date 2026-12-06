@@ -5991,8 +5991,14 @@ lql_flat_eq_record_words(void *user, size_t record_index, int root_is_object,
                   "flat equality scanner callback is unavailable");
     return LQL_STATUS_CALLBACK_ERROR;
   }
-  matched = lql_flat_eq_matches_record(state->program, state->request->selector,
-                                       hits, root_is_object);
+  if (state->program->stop_hit_mask != 0ul) {
+    /* A stop mask covers the entire selector when each leaf needs one hit. */
+    matched = root_is_object && (hits[0] & state->program->stop_hit_mask) ==
+                                    state->program->stop_hit_mask;
+  } else {
+    matched = lql_flat_eq_matches_record(
+        state->program, state->request->selector, hits, root_is_object);
+  }
   ++state->result->records_seen;
   if (matched) {
     ++state->result->records_matched;

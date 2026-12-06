@@ -625,22 +625,32 @@ static lql_status selector_node_string_term_any_method(const lql *self,
   return LQL_STATUS_OK;
 }
 
-static lql_selector_range_bound range_number_bound(double number,
-                                                   const char *number_text) {
-  lql_selector_range_bound out;
-  memset(&out, 0, sizeof(out));
-  out.kind = LQL_SELECTOR_BOUND_NUMBER;
-  out.number = number;
-  out.number_text = lql_view_cstr(number_text);
-  return out;
+static void init_range_bound(lql_selector_range_bound *bound, int has_datetime,
+                             int has_number, double number, const char *text) {
+  if (has_datetime) {
+    bound->kind = LQL_SELECTOR_BOUND_DATETIME;
+    bound->datetime = lql_view_cstr(text);
+  } else if (has_number) {
+    bound->kind = LQL_SELECTOR_BOUND_NUMBER;
+    bound->number = number;
+    bound->number_text = lql_view_cstr(text);
+  }
 }
 
-static lql_selector_range_bound range_datetime_bound(const char *text) {
-  lql_selector_range_bound out;
-  memset(&out, 0, sizeof(out));
-  out.kind = LQL_SELECTOR_BOUND_DATETIME;
-  out.datetime = lql_view_cstr(text);
-  return out;
+static void load_range_term(const lql_selector *selector,
+                            lql_selector_range_term *out) {
+  memset(out, 0, sizeof(*out));
+  out->field = lql_view_cstr(selector->field);
+  init_range_bound(&out->gt, selector->has_temporal_gt, selector->has_range_gt,
+                   selector->range_gt, selector->range_gt_text);
+  init_range_bound(&out->gte, selector->has_temporal_gte,
+                   selector->has_range_gte, selector->range_gte,
+                   selector->range_gte_text);
+  init_range_bound(&out->lt, selector->has_temporal_lt, selector->has_range_lt,
+                   selector->range_lt, selector->range_lt_text);
+  init_range_bound(&out->lte, selector->has_temporal_lte,
+                   selector->has_range_lte, selector->range_lte,
+                   selector->range_lte_text);
 }
 
 static lql_status selector_node_range_term_method(const lql *self,
@@ -654,36 +664,14 @@ static lql_status selector_node_range_term_method(const lql *self,
                   "out selector range term required");
     return LQL_STATUS_INVALID_ARGUMENT;
   }
-  memset(out, 0, sizeof(*out));
   internal = selector_from_cursor(node);
   if (internal == NULL || node.kind != LQL_SELECTOR_NODE_RANGE) {
+    memset(out, 0, sizeof(*out));
     lql_set_error(error, LQL_STATUS_INVALID_ARGUMENT,
                   "selector node is not a range term");
     return LQL_STATUS_INVALID_ARGUMENT;
   }
-  out->field = lql_view_cstr(internal->field);
-  if (internal->has_temporal_gt) {
-    out->gt = range_datetime_bound(internal->range_gt_text);
-  } else if (internal->has_range_gt) {
-    out->gt = range_number_bound(internal->range_gt, internal->range_gt_text);
-  }
-  if (internal->has_temporal_gte) {
-    out->gte = range_datetime_bound(internal->range_gte_text);
-  } else if (internal->has_range_gte) {
-    out->gte =
-        range_number_bound(internal->range_gte, internal->range_gte_text);
-  }
-  if (internal->has_temporal_lt) {
-    out->lt = range_datetime_bound(internal->range_lt_text);
-  } else if (internal->has_range_lt) {
-    out->lt = range_number_bound(internal->range_lt, internal->range_lt_text);
-  }
-  if (internal->has_temporal_lte) {
-    out->lte = range_datetime_bound(internal->range_lte_text);
-  } else if (internal->has_range_lte) {
-    out->lte =
-        range_number_bound(internal->range_lte, internal->range_lte_text);
-  }
+  load_range_term(internal, out);
   return LQL_STATUS_OK;
 }
 
@@ -1022,86 +1010,46 @@ static lql_status write_string_predicate_json(FILE *out,
   return selector_json_putc(out, '}', error);
 }
 
-static lql_status write_range_bound_json(FILE *out,
-                                         const lql_selector_range_bound *b,
-                                         lql_error *error) {
-  if (b->kind == LQL_SELECTOR_BOUND_NUMBER) {
-    if (b->number_text.data != NULL) {
-      return selector_json_number_text(out, b->number_text, error);
-    }
-    return selector_json_number(out, b->number, error);
-  }
-  if (b->kind == LQL_SELECTOR_BOUND_DATETIME) {
-    return selector_json_string(out, b->datetime.data, b->datetime.len, error);
-  }
-  return LQL_STATUS_OK;
-}
-
-static lql_status write_range_bound_member(FILE *out, const char *key,
-                                           lql_selector_range_bound bound,
-                                           int *first, lql_error *error) {
+static lql_status
+write_range_bound_member(FILE *out, const char *member_prefix,
+                         const lql_selector_range_bound *bound,
+                         lql_error *error) {
   lql_status status;
-  if (bound.kind == LQL_SELECTOR_BOUND_ABSENT) {
+  if (bound->kind == LQL_SELECTOR_BOUND_ABSENT) {
     return LQL_STATUS_OK;
   }
-  status = selector_json_comma(out, first, error);
-  if (status != LQL_STATUS_OK ||
-      (status = selector_json_key(out, key, error)) != LQL_STATUS_OK) {
+  status = selector_json_literal(out, member_prefix, error);
+  if (status != LQL_STATUS_OK) {
     return status;
   }
-  return write_range_bound_json(out, &bound, error);
+  if (bound->kind == LQL_SELECTOR_BOUND_NUMBER) {
+    if (bound->number_text.data != NULL) {
+      return selector_json_number_text(out, bound->number_text, error);
+    }
+    return selector_json_number(out, bound->number, error);
+  }
+  return selector_json_string(out, bound->datetime.data, bound->datetime.len,
+                              error);
 }
 
 static lql_status write_range_predicate_json(FILE *out,
                                              const lql_selector *selector,
                                              lql_error *error) {
-  lql_selector_range_bound gt;
-  lql_selector_range_bound gte;
-  lql_selector_range_bound lt;
-  lql_selector_range_bound lte;
-  int first;
+  lql_selector_range_term term;
   lql_status status;
 
-  memset(&gt, 0, sizeof(gt));
-  memset(&gte, 0, sizeof(gte));
-  memset(&lt, 0, sizeof(lt));
-  memset(&lte, 0, sizeof(lte));
-  if (selector->has_temporal_gt) {
-    gt = range_datetime_bound(selector->range_gt_text);
-  } else if (selector->has_range_gt) {
-    gt = range_number_bound(selector->range_gt, selector->range_gt_text);
-  }
-  if (selector->has_temporal_gte) {
-    gte = range_datetime_bound(selector->range_gte_text);
-  } else if (selector->has_range_gte) {
-    gte = range_number_bound(selector->range_gte, selector->range_gte_text);
-  }
-  if (selector->has_temporal_lt) {
-    lt = range_datetime_bound(selector->range_lt_text);
-  } else if (selector->has_range_lt) {
-    lt = range_number_bound(selector->range_lt, selector->range_lt_text);
-  }
-  if (selector->has_temporal_lte) {
-    lte = range_datetime_bound(selector->range_lte_text);
-  } else if (selector->has_range_lte) {
-    lte = range_number_bound(selector->range_lte, selector->range_lte_text);
-  }
-
-  first = 1;
-  status = selector_json_putc(out, '{', error);
+  load_range_term(selector, &term);
+  status = selector_json_literal(out, "{\"field\":", error);
   if (status != LQL_STATUS_OK ||
-      (status = selector_json_comma(out, &first, error)) != LQL_STATUS_OK ||
-      (status = selector_json_key(out, "field", error)) != LQL_STATUS_OK ||
-      (status = selector_json_string(out, selector->field,
-                                     strlen(selector->field), error)) !=
+      (status = selector_json_string(out, term.field.data, term.field.len,
+                                     error)) != LQL_STATUS_OK ||
+      (status = write_range_bound_member(out, ",\"gt\":", &term.gt, error)) !=
           LQL_STATUS_OK ||
-      (status = write_range_bound_member(out, "gt", gt, &first, error)) !=
+      (status = write_range_bound_member(out, ",\"gte\":", &term.gte, error)) !=
           LQL_STATUS_OK ||
-      (status = write_range_bound_member(out, "gte", gte, &first, error)) !=
+      (status = write_range_bound_member(out, ",\"lt\":", &term.lt, error)) !=
           LQL_STATUS_OK ||
-      (status = write_range_bound_member(out, "lt", lt, &first, error)) !=
-          LQL_STATUS_OK ||
-      (status = write_range_bound_member(out, "lte", lte, &first, error)) !=
+      (status = write_range_bound_member(out, ",\"lte\":", &term.lte, error)) !=
           LQL_STATUS_OK) {
     return status;
   }

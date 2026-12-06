@@ -70,7 +70,7 @@ done
 [ "$(grep -c '^REQUEST ' "$server_log")" = 2 ]
 digest=$(sha256sum "$retry_fixture" | awk '{print $1}')
 archive_dir=$tmp/retry-cache/archives/sha256/$digest
-rm "$archive_dir/renamed.tar.gz"
+[ ! -e "$archive_dir/renamed.tar.gz" ]
 printf corrupt >"$archive_dir/archive.tar.gz"
 cmake -DCPKT_DEPENDENCY_CACHE="$tmp/retry-cache" \
   -DRETRY_ARCHIVE_URL="http://127.0.0.1:$retry_port/archive.tar.gz" \

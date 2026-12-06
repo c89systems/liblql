@@ -2,7 +2,11 @@
 set -euo pipefail
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
 work=$(mktemp -d "$TMPDIR/lifecycle-integration.XXXXXXXX")
-trap 'rm -rf -- "$work"' EXIT
+cleanup() {
+  chmod -R u+rwX -- "$work"
+  rm -rf -- "$work"
+}
+trap cleanup EXIT
 fail() { printf 'lifecycle integration: %s\n' "$*" >&2; exit 1; }
 
 # Configuration must report missing preparation without creating a cache or
@@ -16,7 +20,7 @@ printf 'status=missing\n'
 RESOLVER
 chmod +x "$work/helpers with spaces/cpkt-toolchains.sh"
 for target in x86_64-linux-gnu aarch64-linux-musl; do
-  if env -u LIBLQL_TOOLCHAIN_OVERRIDE TEST_RESOLVER_LOG="$work/resolver.log" \
+  if env TEST_RESOLVER_LOG="$work/resolver.log" \
     cmake -S "$root" -B "$work/$target" -G Ninja \
       -DCMAKE_TOOLCHAIN_FILE="$root/cmake/cpkt-toolchain.cmake" \
       -DCPKT_LIFECYCLE_SCRIPTS_DIR="$work/helpers with spaces" \
@@ -27,7 +31,7 @@ for target in x86_64-linux-gnu aarch64-linux-musl; do
 done
 printf 'discover x86_64-linux-gnu\ndiscover aarch64-linux-musl\n' > "$work/expected.log"
 cmp "$work/expected.log" "$work/resolver.log" || fail 'configuration provisioned or selected wrong target'
-if env -u LIBLQL_TOOLCHAIN_OVERRIDE CPKT_TOOLCHAIN_CACHE="$work/missing-cache" \
+if env CPKT_TOOLCHAIN_CACHE="$work/missing-cache" \
   cmake -S "$root" -B "$work/missing" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$root/cmake/cpkt-toolchain.cmake" \
     > "$work/missing.log" 2>&1; then
@@ -71,16 +75,29 @@ done
 
 # Exercise actual cleanup in an isolated checkout-shaped fixture. Local hidden
 # outputs are disposable; source files and the unrelated cache survive.
-mkdir -p "$work/checkout/scripts" "$work/checkout/build/.hidden" \
-  "$work/checkout/dist/.hidden" "$work/checkout/.cache/.hidden" "$work/global-cache"
+mkdir -p "$work/checkout/scripts" "$work/checkout/dist/.hidden" "$work/global-cache"
 cp "$root/scripts/clean.sh" "$root/scripts/remove_path.sh" "$root/scripts/check_owned_path.sh" "$work/checkout/scripts/"
 touch "$work/checkout/source.c" "$work/global-cache/keep"
+chmod 0444 "$work/global-cache/keep"
+for generated in build .cache; do
+  module="$work/checkout/$generated/.hidden/go modules/example.org/pkg@v1.0.0"
+  mkdir -p "$module/internal"
+  touch "$module/internal/module.go"
+  chmod 0444 "$module/internal/module.go"
+  chmod 0000 "$module/internal"
+  chmod 0555 "$module"
+  ln -s "$work/global-cache" "$work/checkout/$generated/cache-link"
+  ln "$work/global-cache/keep" "$work/checkout/$generated/cache-hardlink"
+done
+touch "$work/checkout/dist/.hidden/artifact"
+chmod 0555 "$work/checkout/dist/.hidden"
 sh "$work/checkout/scripts/clean.sh" dist
 [[ ! -e "$work/checkout/dist" && -d "$work/checkout/build/.hidden" &&
    -d "$work/checkout/.cache/.hidden" ]] || fail 'scoped clean removed unrelated outputs'
 sh "$work/checkout/scripts/clean.sh"
 [[ ! -e "$work/checkout/build" && ! -e "$work/checkout/.cache" &&
    -f "$work/checkout/source.c" && -f "$work/global-cache/keep" ]] || fail 'full clean violated ownership'
+[[ $(stat -c %a "$work/global-cache/keep") == 444 ]] || fail 'full clean changed shared cache permissions'
 
 # Cross preparation uses the same cache boundary as native preparation. Reject
 # another checkout's cache before the resolver can provision into it.
@@ -93,10 +110,10 @@ printf '%s\n' "$*" >>"$TEST_RESOLVER_LOG"
 RESOLVER
 chmod +x "$work/checkout/scripts/cpkt-toolchains.sh"
 : >"$work/preparation.log"
-env -u LIBLQL_TOOLCHAIN_OVERRIDE CPKT_TOOLCHAIN_CACHE="$work/checkout/.cache/tools" \
+env CPKT_TOOLCHAIN_CACHE="$work/checkout/.cache/tools" \
   TEST_RESOLVER_LOG="$work/preparation.log" sh "$work/checkout/scripts/deps.sh" cross
 [[ $(cat "$work/preparation.log") == 'ensure all' ]] || fail 'cross preparation selected wrong tools'
-if env -u LIBLQL_TOOLCHAIN_OVERRIDE CPKT_TOOLCHAIN_CACHE="$work/global-cache" \
+if env CPKT_TOOLCHAIN_CACHE="$work/global-cache" \
   TEST_RESOLVER_LOG="$work/preparation.log" sh "$work/checkout/scripts/deps.sh" cross \
   >"$work/preparation-rejected.log" 2>&1; then
   fail 'cross preparation accepted a borrowed cache'

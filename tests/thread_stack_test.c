@@ -1,10 +1,17 @@
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
 #include <lql/lql.h>
 
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+
+#ifdef __GLIBC__
+#include <signal.h>
+#include <sys/prctl.h>
+#include <sys/wait.h>
+#endif
 
 typedef struct fixture {
   lql *client;
@@ -301,6 +308,84 @@ static void *worker(void *user) {
   return NULL;
 }
 
+#ifdef __GLIBC__
+typedef struct stack_check {
+  size_t expected;
+  int nested;
+  int failed;
+} stack_check;
+
+static int guard_faults(void *stack) {
+  pid_t child;
+  int status;
+  child = fork();
+  if (child < 0)
+    return 0;
+  if (child == 0) {
+    volatile unsigned char *guard = (volatile unsigned char *)stack - 1;
+    /* Let waitpid observe the fault when a sanitizer is active. */
+    if (signal(SIGSEGV, SIG_DFL) == SIG_ERR ||
+        prctl(PR_SET_DUMPABLE, 0L, 0L, 0L, 0L) != 0)
+      _exit(1);
+    (void)*guard;
+    _exit(0);
+  }
+  return waitpid(child, &status, 0) == child && WIFSIGNALED(status) &&
+         WTERMSIG(status) == SIGSEGV;
+}
+
+static void *check_worker_stack(void *user) {
+  stack_check *check = (stack_check *)user;
+  stack_check nested = {128u * 1024u, 0, 1};
+  pthread_attr_t attributes;
+  pthread_t thread;
+  void *stack;
+  size_t size;
+  size_t guard;
+
+  if (pthread_getattr_np(pthread_self(), &attributes) != 0 ||
+      pthread_attr_getstack(&attributes, &stack, &size) != 0 ||
+      pthread_attr_getguardsize(&attributes, &guard) != 0 ||
+      pthread_attr_destroy(&attributes) != 0) {
+    fputs("Unable to examine the running worker stack\n", stderr);
+    return NULL;
+  }
+  if (size != check->expected || guard == 0u || !guard_faults(stack)) {
+    fprintf(stderr, "Worker stack=%lu, expected=%lu, guard=%lu (must fault)\n",
+            (unsigned long)size, (unsigned long)check->expected,
+            (unsigned long)guard);
+    return NULL;
+  }
+  if (check->nested &&
+      (pthread_create(&thread, NULL, check_worker_stack, &nested) != 0 ||
+       pthread_join(thread, NULL) != 0 || nested.failed))
+    return NULL;
+  check->failed = 0;
+  return NULL;
+}
+
+static int check_stack_contract(void) {
+  stack_check normal = {128u * 1024u, 1, 1};
+  stack_check explicit_size = {256u * 1024u, 1, 1};
+  pthread_t thread;
+  pthread_attr_t attributes;
+
+  if (pthread_attr_init(&attributes) != 0 ||
+      pthread_attr_setstacksize(&attributes, explicit_size.expected) != 0 ||
+      pthread_create(&thread, &attributes, check_worker_stack,
+                     &explicit_size) != 0 ||
+      pthread_attr_destroy(&attributes) != 0 ||
+      pthread_join(thread, NULL) != 0 || explicit_size.failed)
+    return 1;
+  if (pthread_create(&thread, NULL, check_worker_stack, &normal) != 0 ||
+      pthread_join(thread, NULL) != 0 || normal.failed)
+    return 1;
+  puts("Default and nested workers use guarded 128 KiB stacks. Explicit 256 "
+       "KiB stack preserved.");
+  return 0;
+}
+#endif
+
 int main(int argc, char **argv) {
   pthread_attr_t attributes;
   pthread_t threads[4];
@@ -308,11 +393,27 @@ int main(int argc, char **argv) {
   size_t stack_size;
   size_t i;
   int result;
+#ifdef __GLIBC__
+  if (argc == 2 && strcmp(argv[1], "contract") == 0)
+    return check_stack_contract();
+#endif
   if (pthread_attr_init(&attributes) != 0)
     return 1;
-  if (argc == 2 && strcmp(argv[1], "small") == 0 &&
-      pthread_attr_setstacksize(&attributes, 64u * 1024u) != 0)
-    return 1;
+  if (argc == 2 && strcmp(argv[1], "small") == 0) {
+    long minimum = sysconf(_SC_THREAD_STACK_MIN);
+    if (minimum < 0) {
+      fputs("Unable to query the minimum worker stack size\n", stderr);
+      return 1;
+    }
+    stack_size = (size_t)minimum;
+    if (stack_size < 64u * 1024u)
+      stack_size = 64u * 1024u;
+    if (pthread_attr_setstacksize(&attributes, stack_size) != 0) {
+      fprintf(stderr, "Unable to request a %lu-byte worker stack\n",
+              (unsigned long)stack_size);
+      return 1;
+    }
+  }
   if (pthread_attr_getstacksize(&attributes, &stack_size) != 0)
     return 1;
   printf("worker stack=%lu bytes; four independent clients\n",

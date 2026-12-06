@@ -122,12 +122,8 @@ while deciding whether a positional argument is an input path.
 
 This repository follows the pkt.systems CMake lifecycle. Linux builds use only
 the pinned Bootlin GCC `stable-2026.08-1` collections selected by
-`cmake/cpkt-toolchain.cmake`; host Clang is only a development tool for
-`clang-format` and `clangd`. A caller may deliberately supply another
-toolchain only with `LIBLQL_TOOLCHAIN_OVERRIDE=1`; the configure output records
-that exception. The same override applies to `make lua-rock`: set `CC` (or
-`LQL_LUA_ROCK_CC`) alongside it to select the caller-supplied Lua module
-compiler.
+`cmake/cpkt-toolchain.cmake`. Host Clang serves `clang-format` and `clangd`.
+The same native Bootlin compiler builds the C library and the LuaRocks module.
 
 The lifecycle comes from [c89systems/cpkt](https://github.com/c89systems/cpkt),
 but liblql does not depend on the cpkt SDK. The helper collection in `scripts/`
@@ -144,24 +140,44 @@ Build entrypoints prepare the required tools before configuring. Direct CMake
 configuration only discovers prepared tools; use `make deps-debug` first for
 native builds, `make deps-cross` for Linux cross builds, or
 `bash scripts/cpkt-toolchains.sh ensure arm64-apple-darwin` for prepared osxcross.
-`make clean` removes `build/`, `dist/` and local `.cache/`, preserving global caches.
+`make clean` removes `build/`, `dist/` and local `.cache/`, including read-only
+Go module directories within them. Global caches stay outside that cleanup.
 Builds default to eight jobs (`LQL_BUILD_JOBS`); tests and public Make operations
-run serially. Run `make build` to prepare the compilation database used by `.clangd`.
-
-`make build` prepares both the native and Lua compilation databases and their
+run serially. Run `make build` to prepare both compilation databases and their
 real generated/dependency headers; `.clangd` selects the matching database for
-each surface. `make test-all` uses Make's prerequisite graph so each shared build/install
+each surface. `make lifecycle-check` verifies this discovery with clangd on PATH.
+`make test-all` uses Make's prerequisite graph so each shared build/install
 prerequisite runs once. CLI parity runs through CTest with a compiled Go test
 binary; its 89 selector and 361 mutation cases are checked-in fixtures under
 `tests/cli-parity/`. Python is used only by the local dependency HTTP fixture.
 Required checks fail on missing inputs, and CTest selections reject empty suites.
 `make format-check` verifies formatting without editing sources.
 
-`make test` is the short native build/test loop. `make prerelease` shares one
+`make test` is the short native build/test loop. `make test-all` also runs
+the optimized native suite exposed by `make test-release`. On glibc, Debug tests
+run their application processes with a guarded 128 KiB default worker stack
+and check that nested workers inherit the default and explicit sizes are honored.
+The guard-fault test runs on native glibc.
+`make thread-stack-check` also exercises the native musl worker defaults.
+`make prerelease` shares one
 serial Make graph for the full checks, broad SDK parity, and release packages;
 it reuses native/Lua prerequisites and benchmark tools within that invocation.
-Host version/tag/source-packaging behavior runs once; five small cache-routing
-tests cover local, global, mixed, spaced, and no-HOME environments separately.
+The source archive reconstruction runs the optimized native suite. The matrix
+supplies final-byte verification, including the native SDK and CLI.
+`make prerelease` requires the full target matrix. Target selection through
+`LQL_RELEASE_TARGETS` is available for standalone matrix preparation with a
+dedicated `LQL_DIST_DIR` under `build/`. Its `SELECTED-SHA256` manifest records
+ownership for subsequent refreshes. Run `make build-debug-lua` with the same
+candidate version before a selected rehearsal to prepare its Lua verifier.
+Prepare each selected toolchain with `scripts/cpkt-toolchains.sh ensure <target>`.
+The rehearsal checks toolchain readiness before packaging.
+The release matrix and upload list require both Darwin archives when
+the local osxcross toolchain is ready. Linux-only release inventories require
+a successful discovery result that reports osxcross unavailable.
+`TEST_ALL_GATES` selects local checks for `make test-all`. The prerelease and
+final release graphs use the standard gate list.
+The version gate reads the current checkout. Source reconstruction verifies the
+version and manifest carried by the shipped source archive.
 The 24 heap profiles retain both first-use and reused execution, the 100 MiB
 record, and the eight-repeat retention sentinel. They use one measured sample
 per ordinary case; the performance gate keeps five samples. Heap output includes
@@ -174,25 +190,27 @@ invalid-input checks. Consumers exercise default worker stacks and 64 KiB stacks
 where permitted (otherwise the platform's reported minimum). Full semantic,
 performance, and memory-checking suites stay native.
 
-`make package-qemu-smoke` reruns only those 12 ARM artifact smoke tests against
-the checksum-listed archives already in `dist/`, using its own generated tree.
-Prepare archives with `make release-matrix`. Workstation prerequisites are
+`make package-qemu-smoke` reruns those 12 ARM artifact smoke tests against
+the checksum-listed archives in `dist/`. For a rehearsal, run
+`make release-matrix` then `LQL_DIST_DIR=build/prerelease make package-qemu-smoke`.
+Workstation prerequisites are
 `qemu-aarch64` and `qemu-arm` on PATH (the QEMU user-mode package) and the selected
 Bootlin collections from `make deps-cross`. Missing runners/sysroots and runtime
 failures fail the gate; verification never installs tools or rebuilds packages.
-Darwin validation and packaging share explicit preset settings that compile
-tests under Clang on both cold and warm builds. Packaging does not execute
-Darwin test binaries on Linux.
+GitHub Actions runs the native Apple Silicon CTest suite on branch pushes.
+On macOS, use the `darwin-debug` configure, build, and test presets with Xcode.
+Darwin release archives are built and verified locally through osxcross.
 
-Output overrides must stay in this checkout's `build/`, `dist/` or `.cache/`.
+Packaging scratch and extraction workspaces stay under this checkout's `build/`.
 Cache overrides use `build/`, `.cache/` or the declared global cpkt cache.
 Cleanup rejects traversal and symlinks into other locations. Archive verification
 checks actual target architecture, exact public exports, shared/static installed
 consumers and a negative private-symbol consumer. Lua source rocks are built and
 run from their extracted bytes. Released Lua archives contain facade source and
 LuaRocks metadata; repository development helpers stay in the full source archive.
-`make release` requires the default branch, a clean tracked worktree, an exact
-lightweight version tag and a verified commit signature before it cleans outputs.
+`make release` requires the default branch, a clean worktree including
+untracked files, an exact lightweight version tag and a verified commit
+signature before it cleans outputs.
 Candidate `LQL_VERSION_OVERRIDE` settings must be unset for release. Version
 discovery uses tags only when this source tree owns the Git checkout; symbolic
 tags are ignored and multiple lightweight release tags fail. Extracted sources
@@ -212,7 +230,7 @@ make lifecycle-check
 make lifecycle-version-contract
 make toolchain-policy-check
 make development-runtime-check
-make finalize-slice
+make format-check
 make test
 make lua-cli-smoke
 make lua-cli-clql-parity
@@ -222,15 +240,16 @@ make package-verify
 make print-release-version
 ```
 
-`make lifecycle-version-contract` verifies that git worktree builds use only an
-exact lightweight `vX.Y.Z` tag on `HEAD`, then `LQL_VERSION_OVERRIDE` for
-untagged release-candidate builds, and otherwise `0.0.0`; `/VERSION` is used
-only by source archives outside git. `make prerelease` runs the shared release
-proof graph without cleaning first. `make release` runs the version contract
-first, then cleans generated state and runs the same proof graph.
-`make release-upload-list` prints `dist/liblql-<version>-CHECKSUMS` followed by
-the artifacts listed in that manifest. Release uploads use that manifest-derived
-list, not a `dist/` glob.
+`make lifecycle-version-contract` checks the current checkout and generated
+version header. The version comes from an exact lightweight `vX.Y.Z` tag on
+`HEAD`, an untagged candidate's `LQL_VERSION_OVERRIDE`, or the development
+default `0.0.0`. Extracted source uses its packaged `VERSION`.
+`make prerelease` incrementally runs the shared release checks and writes to
+`build/prerelease`. `make release` verifies the signed and tagged commit,
+cleans generated state, and runs the same checks with final output in `dist/`.
+`make release-upload-list` verifies the complete inventory and its checksums in
+`dist/`, then prints the manifest path followed by the paths of its verified
+artifacts. Use that list for release uploads.
 
 Each target produces two C artifacts. `liblql-<version>-<target>.tar.gz` is a
 library-only SDK containing headers, `liblql.a`, shared-library ABI files,
@@ -238,16 +257,33 @@ CMake/pkg-config metadata, and documentation. `clql-<version>-<target>.tar.gz`
 contains only `bin/clql` and `share/doc/clql/`; Linux CLI binaries are fully
 static (including glibc and musl targets), while Darwin keeps its normal system
 loader linkage. The CLI archive does not include liblql SDK files.
+`make package` builds and stages the native SDK and CLI together under
+`build/package-binary` with a `BINARY-SHA256` manifest. Set
+`LQL_BINARY_PACKAGE_DIR` to choose a dedicated directory under `build/`.
+`make package-verify` verifies both archives and runs installed consumers.
+`make package-source` and `make release-lua-artifacts` stage standalone artifacts
+under `build/package-source-rehearsal` and `build/package-lua-rehearsal`.
+`make release-upload-list` requires the complete release inventory in `dist/`.
 
 The package version and shared-library ABI generation are separate. Tagged
 source releases use the exact lightweight `vX.Y.Z` tag as the package version;
 the current Linux shared library ABI generation is `0`, so ELF packages expose
 `liblql.so.0` through CMake `SOVERSION 0`.
 
+Consumers can discover the SDK by name with `find_package(liblql REQUIRED)`
+or `pkg-config --libs liblql`. CMake exports `liblql::lql_shared` and
+`liblql::lql_static`. The C SDK compatibility starts at `0.4.1` and spans
+release lines within ABI generation 0. Use
+`find_package(liblql 0.4.1 CONFIG REQUIRED)` or
+`pkg-config --cflags --libs 'liblql >= 0.4.1'` to request that minimum.
+For static pkg-config consumers, add `--static`. The core library needs
+no third-party link dependencies. `make install-smoke` exercises both
+discovery methods.
+
 ## Lua Facade
 
-The Lua 5.5 facade is a LuaRocks source module over the public shared
-`liblql` ABI. The C module builds against installed public headers and links
+The Lua facade requires Lua 5.5.1 or newer and is a LuaRocks source module
+over the public shared `liblql` ABI. The C module builds against installed public headers and links
 to `liblql.so`; it does not compile private liblql sources or statically embed
 `liblql.a`.
 
@@ -262,9 +298,30 @@ tooling only and never execute a Bootlin-built module.
 it intentionally never exports `LD_LIBRARY_PATH`.
 
 `LQL_LUA_SDK_PREFIX` may select another owned SDK installation under this
-checkout's generated directories. `make lua-rock` reuses a prepared runner only
-when it loads that exact SDK library; otherwise it prepares a separate runner.
-An explicitly supplied `LQL_LUA_RUNNER` must match the selected SDK.
+checkout's generated directories. CMake discovers the shared SDK there in
+Config mode with a minimum SDK version of `0.4.1`. Untagged `0.0.0` builds
+can also use the unversioned development SDK. LuaRocks declares the Lua 5.5
+minimum using the VM's major/minor version and the module checks the 5.5.1
+minimum in the Lua headers at build time. Direct CMake builds can pass a
+prepared target SDK in `CMAKE_PREFIX_PATH` with
+`LQL_LUA_SDK_PREFIX` unset. Both paths support standard and native multiarch
+SDK layouts. Use a separate prefix for each SDK installation so its headers,
+libraries, and package metadata share one identity.
+SDK exports must provide the public headers through ordinary include
+directories and resolve to an in-prefix shared library for every active build
+configuration.
+Both discovery routes trust the SDK metadata and the files it loads. CMake
+Config mode evaluates the package files and their symlink targets during
+`find_package`. liblql then checks the resolved paths and version consistency
+before using the imported SDK. Checking metadata before evaluation would require
+separate inspection or isolated configuration.
+Native Lua and install smoke checks share one prepared SDK. Managed SDK
+refreshes require prefix-relative installation directories and an ownership
+inventory in any nonempty destination. Keep the installation directories
+writable for refreshes. Create a managed SDK in a dedicated, empty prefix under
+`build/` or `.cache/`.
+`make lua-rock` verifies and installs the packaged source rock into
+`build/luarocks` using the prepared SDK and runner.
 
 ```sh
 make lua-rock
@@ -272,7 +329,6 @@ make lua-test
 make lua-cli-smoke
 make lua-cli-clql-parity
 make lua-cli-parity
-make lua-artifact-smoke
 ```
 
 The installed Lua CLI is `lql.lua`; it is a reference executable that imports

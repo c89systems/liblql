@@ -1,13 +1,12 @@
 # Go Benchmark Oracle
 
-This directory preserves the Go benchmark producer and JSONL validator for the
-direct-execution rewrite. It pins `pkt.systems/lql v0.17.1`; it does not contain
-or depend on the deleted C executor.
+This directory contains the Go benchmark producer and JSONL validator for
+liblql. It pins `pkt.systems/lql v0.17.1`.
 
-Build `cmd/lqlbench` and `cmd/benchvalidate` before measuring C. The new C
-runner must emit the same JSONL schema and must pass `benchvalidate` with
-`--min-c-go-speedup=1.0` for every accepted Go/C row.
+From the repository root, `make reference-benchmarks` builds both Go tools.
+`make direct-parity-matrix` compares the Go reference and the C runner across
+the accepted rows. `make direct-perf-gate` enforces a 1.0x C/Go speedup on its
+representative rows.
 
-Fixture generation and the C runner are intentionally new work. Do not recover
-the deleted old C benchmark implementation. The exact fixture and row matrix is
-preserved in `../benchmark-harness/legacy-run-parity-benchmarks.sh`.
+The historical fixture and row matrix lives in
+[`legacy-run-parity-benchmarks.sh`](../benchmark-harness/legacy-run-parity-benchmarks.sh).

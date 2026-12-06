@@ -8,13 +8,13 @@ source = {
 
 description = {
   summary = "Lua facade for liblql",
-  detailed = "Lua 5.5 bindings for liblql direct streaming selectors.",
+  detailed = "Lua bindings for liblql direct streaming selectors. Requires Lua 5.5.1 or newer and the liblql SDK 0.4.1 or newer.",
   homepage = "https://github.com/c89systems/liblql",
   license = "MIT"
 }
 
 dependencies = {
-  "lua == 5.5"
+  "lua >= 5.5"
 }
 
 external_dependencies = {
@@ -35,6 +35,7 @@ build = {
     ["lql"] = "lua/lql/init.lua",
     ["lql.core"] = {
       sources = { "lua/lql_core.c" },
+      defines = { @LQL_ROCK_SDK_DEFINES@ },
       incdirs = { "$(LIBLQL_INCDIR)" },
       libdirs = { "$(LIBLQL_LIBDIR)" },
       libraries = { "lql" }

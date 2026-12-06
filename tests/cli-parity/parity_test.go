@@ -83,7 +83,13 @@ func run(t *testing.T, kind string, args ...string) result {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Dir = r
-	cmd.Env = append(os.Environ(), "LUA_PATH="+r+"/build/luarocks/share/lua/5.5/?.lua;"+r+"/build/luarocks/share/lua/5.5/?/init.lua;;", "LUA_CPATH="+r+"/build/luarocks/lib/lua/5.5/?.so;"+r+"/build/luarocks/lib/lua/5.5/?/core.so;;")
+	if kind == "lua" {
+		cmd.Env = append(os.Environ(),
+			"LQL_TEST_THREAD_STACK=1",
+			"GLIBC_TUNABLES=glibc.pthread.stack_cache_size=0",
+			"LUA_PATH="+r+"/build/luarocks/share/lua/5.5/?.lua;"+r+"/build/luarocks/share/lua/5.5/?/init.lua;;",
+			"LUA_CPATH="+r+"/build/luarocks/lib/lua/5.5/?.so;"+r+"/build/luarocks/lib/lua/5.5/?/core.so;;")
+	}
 	var out, err bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &err
@@ -238,6 +244,33 @@ func inline(t *testing.T, dir, other, data string) {
 	}
 	jsonEqual(t, string(x), string(y))
 }
+func TestLuaChildEnvironment(t *testing.T) {
+	dir := scratch(t)
+	t.Setenv("LQL_TEST_ROOT", dir)
+	t.Setenv("LQL_TEST_THREAD_STACK", "")
+	t.Setenv("GLIBC_TUNABLES", "")
+	probe := "#!/bin/sh\nprintf '%s|%s' \"$LQL_TEST_THREAD_STACK\" \"$GLIBC_TUNABLES\"\n"
+	for _, path := range []string{
+		"build/debug-lua/lql_lua_runner",
+		"build/release/clql",
+		"build/luarocks/lib/luarocks/rocks-5.5/liblql/test/bin/lql.lua",
+	} {
+		path = filepath.Join(dir, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(probe), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := run(t, "lua"); got.code != 0 || got.out != "1|glibc.pthread.stack_cache_size=0" {
+		t.Fatalf("Lua child stack environment: %+v", got)
+	}
+	if got := run(t, "c"); got.code != 0 || got.out != "|" {
+		t.Fatalf("C child stack environment: %+v", got)
+	}
+}
+
 func TestLuaGo(t *testing.T) {
 	dir := scratch(t)
 	data := `{"id":"a","status":"open","progress":75,"service":"AUTH-edge","msg":"timeout on auth edge","labels":{"env":"production"},"items":[{"sku":"ABC-123"},{"sku":"ZZZ"}],"emoji":"日本語 😀"}
