@@ -72,7 +72,7 @@ LQL_PACKAGE_CHECKSUM_MODE=append sh scripts/package_source.sh "$scope"
 LQL_PACKAGE_CHECKSUM_MODE=append sh scripts/package_lua.sh "$scope"
 
 if [ "$scope" = selected ]; then
-  sh scripts/package-verify.sh selected
+  sh scripts/package-verify.sh selected "$@"
 else
-  sh scripts/package-verify.sh all
+  sh scripts/package-verify.sh all "$@"
 fi

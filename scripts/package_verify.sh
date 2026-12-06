@@ -8,12 +8,19 @@ cd "$root"
 
 project=liblql
 target_arg=${1:-all}
+if [ "$#" -gt 0 ]; then
+  shift
+fi
 scope=release
 case "$target_arg" in
   archives|privacy) target_arg=all ;;
   binary) scope=binary ;;
   selected) scope=selected; target_arg=all ;;
 esac
+if [ "$scope" = selected ] && [ "$#" -eq 0 ]; then
+  printf '%s\n' 'package verify: selected matrix verification requires the selected targets' >&2
+  exit 1
+fi
 . scripts/package_output.sh
 expected_uploads=
 actual_uploads=
@@ -98,6 +105,13 @@ fi
 )
 
 listed=$(awk '{print $2}' "$manifest" | sort)
+if [ "$target_arg" = all ] && [ "$#" -gt 0 ]; then
+  expected=$(lql_release_artifact_names "$version" "$@" | sort)
+  if [ "$listed" != "$expected" ]; then
+    printf 'package verify: manifest must cover the requested matrix targets and source artifacts\n' >&2
+    exit 1
+  fi
+fi
 release_artifacts=$(find "$dist_dir" -maxdepth 1 -type f \
   \( -name "$project-*.tar.gz" -o -name "clql-*.tar.gz" -o \
      -name "$project-*-1.rockspec" -o \
@@ -112,7 +126,9 @@ if [ "$scope" = release ]; then
   actual_uploads=$(mktemp "$root/build/tmp/liblql-release-uploads.XXXXXX")
   {
     printf '%s\n' "$manifest"
-    printf '%s\n' "$listed" | sed "s#^#$dist_dir/#"
+    printf '%s\n' "$listed" | while IFS= read -r artifact; do
+      printf '%s/%s\n' "$dist_dir" "$artifact"
+    done
   } | sort >"$expected_uploads"
   sh scripts/print_release_uploads.sh --verify-inventory | sort >"$actual_uploads"
   if ! cmp -s "$expected_uploads" "$actual_uploads"; then

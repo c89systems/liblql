@@ -39,15 +39,6 @@ if [ -z "$lua_cc" ] || [ ! -x "$lua_cc" ]; then
   exit 1
 fi
 
-# Make prepares the SDK and runner once for all dependent checks. Only a
-# caller-selected SDK prefix needs a separate install of those same bytes.
-sh "$root/scripts/remove_path.sh" "$tree" "$rockspec_dir" "$source_dir"
-physical_sdk=$(realpath -m -- "$sdk_prefix")
-if [ "$physical_sdk" != "$root/build/lua-sdk" ]; then
-  sh "$root/scripts/install_lua_sdk.sh" "$root/build/release" "$sdk_prefix"
-fi
-sdk_prefix=$physical_sdk
-
 if [ ! -f "$version_header" ]; then
   printf 'lua-rock: missing generated version header: %s\n' "$version_header" >&2
   exit 1
@@ -58,6 +49,14 @@ if [ -z "$version" ]; then
   exit 1
 fi
 
+# Make prepares the default SDK once. Refresh a caller-selected SDK before
+# clearing the existing rock installation.
+physical_sdk=$(realpath -m -- "$sdk_prefix")
+if [ "$physical_sdk" != "$root/build/lua-sdk" ]; then
+  sh "$root/scripts/install_lua_sdk.sh" "$root/build/release" "$sdk_prefix"
+fi
+sdk_prefix=$physical_sdk
+sh "$root/scripts/remove_path.sh" "$tree" "$rockspec_dir" "$source_dir"
 mkdir -p "$rockspec_dir" "$source_dir/lua/bin" "$source_dir/lua/lql"
 cp "$root/lua/lql_core.c" "$source_dir/lua/"
 cp "$root/lua/lql_lifetime.h" "$root/lua/lql_callbacks.h" "$source_dir/lua/"

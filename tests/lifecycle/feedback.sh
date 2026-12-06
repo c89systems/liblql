@@ -305,6 +305,10 @@ cp "$root/scripts/"{package_matrix.sh,package_source.sh,package_lua.sh} "$checko
     fail 'missing binary workspace manifest diagnostic'
   (cd build/rehearsal/verify/previous-release && sha256sum -c liblql-0.4.1-CHECKSUMS) >/dev/null
   LQL_PACKAGE_VERIFY_DIR=build/rehearsal sh scripts/package_verify.sh checksums
+  literal_output="$checkout/build/package#candidate&one"
+  mkdir "$literal_output"
+  cp "dist/$sdk" dist/liblql-0.4.1-CHECKSUMS "$literal_output/"
+  LQL_DIST_DIR="$literal_output" sh scripts/package_verify.sh checksums
   mkdir build/other-workspace
   printf 'preserve this workspace\n' >build/other-workspace/keep
   ln -s other-workspace build/verification-link
@@ -384,6 +388,18 @@ cp "$root/scripts/"{package_matrix.sh,package_source.sh,package_lua.sh} "$checko
   [[ $(wc -l <"$work/upload-list") == 17 ]] || fail 'complete release upload list lost artifacts'
 
   mv "$linux_inventory/$manifest" "$linux_inventory/liblql-0.4.1-SELECTED-SHA256"
+  mkdir build/incomplete-selection
+  (
+    cd build/incomplete-selection
+    cp "../linux-matrix/clql-0.4.1-x86_64-linux-gnu.tar.gz" .
+    sha256sum clql-0.4.1-x86_64-linux-gnu.tar.gz >liblql-0.4.1-SELECTED-SHA256
+  )
+  if LQL_DIST_DIR=build/incomplete-selection sh scripts/package_verify.sh selected x86_64-linux-gnu \
+    >"$work/overlap.log" 2>&1; then
+    fail 'verified an incomplete selected matrix'
+  fi
+  grep -Fq 'manifest must cover the requested matrix targets and source artifacts' "$work/overlap.log" ||
+    fail 'missing incomplete matrix diagnostic'
   LQL_DIST_DIR=build/linux-matrix-alias LQL_RELEASE_TARGETS="$lql_linux_release_targets" \
     sh scripts/package_matrix.sh --check-inputs || fail 'Linux-only matrix could not refresh its inventory'
   if LQL_DIST_DIR="$linux_inventory" sh scripts/package_matrix.sh --check-inputs >"$work/overlap.log" 2>&1; then

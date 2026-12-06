@@ -48,6 +48,19 @@ for selected in alternate-one alternate-two default; do
   fi
 done
 
+touch "$work/alternate-one/unrelated"
+(cd "$work/rock" && find . -type f -print0 | sort -z | xargs -0 sha256sum) >"$work/rock-before"
+if LQL_LUA_SDK_PREFIX="$work/alternate-one" LQL_LUAROCKS_TREE="$work/rock" \
+  sh scripts/build_lua_rock.sh >"$work/rejected-rock.log" 2>&1; then
+  fail 'rock refresh accepted an SDK prefix with unrelated payloads'
+fi
+grep -Fq 'unexpected entry in installation prefix' "$work/rejected-rock.log" || {
+  cat "$work/rejected-rock.log"; fail 'rock refresh did not reject the SDK during preflight';
+}
+(cd "$work/rock" && find . -type f -print0 | sort -z | xargs -0 sha256sum) >"$work/rock-after"
+cmp "$work/rock-before" "$work/rock-after" || fail 'SDK rejection changed the installed rock'
+sh scripts/remove_path.sh "$work/alternate-one/unrelated"
+
 for source in cmake environment; do
   prefix_args=(-DCMAKE_PREFIX_PATH=)
   prefix_env=
@@ -98,9 +111,11 @@ cmake --build "$work/runner" --target lql_lua_runner >>"$work/multiarch.log" 2>&
 
 # Exercise compatibility independently of release refs and local tool caches.
 check_sdk_version() {
-  cmake -S "$root/tests/lua-sdk-version" -B "$work/version-$1-$2" \
-    -DLQL_FIXTURE_SDK="$root/build/lua-sdk" -DLQL_FIXTURE_SDK_VERSION="$2" \
-    -DLQL_FIXTURE_CONSUMER_VERSION="$1"
+  local consumer=$1 sdk_version=$2
+  shift 2
+  cmake -S "$root/tests/lua-sdk-version" -B "$work/version-$consumer-$sdk_version" \
+    -DLQL_FIXTURE_SDK="$root/build/lua-sdk" -DLQL_FIXTURE_SDK_VERSION="$sdk_version" \
+    -DLQL_FIXTURE_CONSUMER_VERSION="$consumer" "$@"
 }
 for pair in 0.0.0/0.0.0 0.0.0/0.4.1 0.0.0/0.4.2 0.5.0/0.5.0; do
   check_sdk_version "${pair%/*}" "${pair#*/}" >"$work/versions.log" 2>&1 || {
@@ -112,6 +127,18 @@ if check_sdk_version 0.0.0 0.4.0 >"$work/older.log" 2>&1; then
 fi
 grep -Fq 'requested version "0.4.1"' "$work/older.log" || {
   cat "$work/older.log"; fail 'older SDK failure did not come from the compatibility check';
+}
+if check_sdk_version 0.4.1 0.5.0 -DLQL_FIXTURE_VERSION_METADATA=0.4.1 >"$work/version-mismatch.log" 2>&1; then
+  fail 'accepted incompatible SDK with different CMake version metadata'
+fi
+grep -Fq 'version metadata does not match the package config' "$work/version-mismatch.log" || {
+  cat "$work/version-mismatch.log"; fail 'missing mismatched SDK version diagnostic';
+}
+if check_sdk_version 0.4.2 0.4.2 -DLQL_FIXTURE_HEADER_VERSION=0.5.0 >"$work/header-mismatch.log" 2>&1; then
+  fail 'accepted SDK with a mismatched public version header'
+fi
+grep -Fq 'version metadata does not match the public header' "$work/header-mismatch.log" || {
+  cat "$work/header-mismatch.log"; fail 'missing mismatched SDK header diagnostic';
 }
 
 mkdir "$work/empty"
@@ -137,7 +164,7 @@ fi
 grep -Fq 'liblql config is outside LQL_LUA_SDK_PREFIX' "$work/alias.log" || {
   cat "$work/alias.log"; fail 'symlinked SDK failure did not come from the prefix check';
 }
-for asset in include lib/liblql.so.0; do
+for asset in include lib/liblql.so.0 lib/cmake/liblql/liblqlConfigVersion.cmake; do
   alias_sdk=$work/aliased-${asset##*/}
   cp -a "$root/build/lua-sdk" "$alias_sdk"
   sh scripts/remove_path.sh "$alias_sdk/$asset"
@@ -146,7 +173,7 @@ for asset in include lib/liblql.so.0; do
     >"$work/alias.log" 2>&1; then
     fail "accepted SDK with a symlinked $asset outside its prefix"
   fi
-  grep -Eq 'liblql (include directory|shared library) is outside LQL_LUA_SDK_PREFIX' "$work/alias.log" || {
+  grep -Eq 'liblql (include directory|shared library|version metadata) is outside LQL_LUA_SDK_PREFIX' "$work/alias.log" || {
     cat "$work/alias.log"; fail "missing containment diagnostic for $asset";
   }
 done

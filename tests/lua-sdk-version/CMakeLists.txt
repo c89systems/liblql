@@ -7,13 +7,21 @@ set(LQL_LUA_SDK_PREFIX "${CMAKE_CURRENT_BINARY_DIR}/sdk")
 file(COPY "${LQL_FIXTURE_SDK}/include" "${LQL_FIXTURE_SDK}/lib"
   DESTINATION "${LQL_LUA_SDK_PREFIX}")
 set(LQL_RESOLVED_VERSION "${LQL_FIXTURE_SDK_VERSION}")
+if(NOT DEFINED LQL_FIXTURE_HEADER_VERSION)
+  set(LQL_FIXTURE_HEADER_VERSION "${LQL_FIXTURE_SDK_VERSION}")
+endif()
+file(WRITE "${LQL_LUA_SDK_PREFIX}/include/lql/version.h"
+  "#define LQL_VERSION \"${LQL_FIXTURE_HEADER_VERSION}\"\n")
 configure_package_config_file(
   "${CMAKE_CURRENT_LIST_DIR}/../../cmake/liblqlConfig.cmake.in"
   "${LQL_LUA_SDK_PREFIX}/lib/cmake/liblql/liblqlConfig.cmake"
   INSTALL_DESTINATION lib/cmake/liblql INSTALL_PREFIX "${LQL_LUA_SDK_PREFIX}")
+if(NOT DEFINED LQL_FIXTURE_VERSION_METADATA)
+  set(LQL_FIXTURE_VERSION_METADATA "${LQL_FIXTURE_SDK_VERSION}")
+endif()
 write_basic_package_version_file(
   "${LQL_LUA_SDK_PREFIX}/lib/cmake/liblql/liblqlConfigVersion.cmake"
-  VERSION "${LQL_FIXTURE_SDK_VERSION}" COMPATIBILITY SameMinorVersion)
+  VERSION "${LQL_FIXTURE_VERSION_METADATA}" COMPATIBILITY SameMinorVersion)
 
 set(LQL_RESOLVED_VERSION "${LQL_FIXTURE_CONSUMER_VERSION}")
 include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/LqlLuaSdk.cmake")
