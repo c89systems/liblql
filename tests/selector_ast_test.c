@@ -739,8 +739,8 @@ static void test_range_date_in_exists(lql *ctx) {
     }
     json = selector_json(ctx, "range_huge_number_json", selector);
     if (json != NULL) {
-      if (strstr(json, "\"gt\":1e400") == NULL) {
-        fail("range_huge_number_json", "huge number was not preserved");
+      if (strcmp(json, "{\"range\":{\"field\":\"/v\",\"gt\":1e400}}") != 0) {
+        fail("range_huge_number_json", "unexpected numeric range JSON");
       }
       free(json);
     }
@@ -767,9 +767,10 @@ static void test_range_date_in_exists(lql *ctx) {
     }
     json = selector_json(ctx, "range_datetime_json", selector);
     if (json != NULL) {
-      if (strstr(json, "\"gte\":\"2026-03-05T10:28:21Z\"") == NULL ||
-          strstr(json, "\"lt\":\"2026-03-05T10:30:00Z\"") == NULL) {
-        fail("range_datetime_json", "datetime bounds were not quoted");
+      if (strcmp(json, "{\"range\":{\"field\":\"/timestamp\","
+                       "\"gte\":\"2026-03-05T10:28:21Z\","
+                       "\"lt\":\"2026-03-05T10:30:00Z\"}}") != 0) {
+        fail("range_datetime_json", "unexpected datetime range JSON");
       }
       free(json);
     }

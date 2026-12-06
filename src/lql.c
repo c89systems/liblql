@@ -1010,60 +1010,47 @@ static lql_status write_string_predicate_json(FILE *out,
   return selector_json_putc(out, '}', error);
 }
 
-static lql_status write_range_bound_json(FILE *out,
-                                         const lql_selector_range_bound *b,
-                                         lql_error *error) {
-  if (b->kind == LQL_SELECTOR_BOUND_NUMBER) {
-    if (b->number_text.data != NULL) {
-      return selector_json_number_text(out, b->number_text, error);
-    }
-    return selector_json_number(out, b->number, error);
-  }
-  if (b->kind == LQL_SELECTOR_BOUND_DATETIME) {
-    return selector_json_string(out, b->datetime.data, b->datetime.len, error);
-  }
-  return LQL_STATUS_OK;
-}
-
 static lql_status
-write_range_bound_member(FILE *out, const char *key,
-                         const lql_selector_range_bound *bound, int *first,
+write_range_bound_member(FILE *out, const char *member_prefix,
+                         const lql_selector_range_bound *bound,
                          lql_error *error) {
   lql_status status;
   if (bound->kind == LQL_SELECTOR_BOUND_ABSENT) {
     return LQL_STATUS_OK;
   }
-  status = selector_json_comma(out, first, error);
-  if (status != LQL_STATUS_OK ||
-      (status = selector_json_key(out, key, error)) != LQL_STATUS_OK) {
+  status = selector_json_literal(out, member_prefix, error);
+  if (status != LQL_STATUS_OK) {
     return status;
   }
-  return write_range_bound_json(out, bound, error);
+  if (bound->kind == LQL_SELECTOR_BOUND_NUMBER) {
+    if (bound->number_text.data != NULL) {
+      return selector_json_number_text(out, bound->number_text, error);
+    }
+    return selector_json_number(out, bound->number, error);
+  }
+  return selector_json_string(out, bound->datetime.data, bound->datetime.len,
+                              error);
 }
 
 static lql_status write_range_predicate_json(FILE *out,
                                              const lql_selector *selector,
                                              lql_error *error) {
   lql_selector_range_term term;
-  int first;
   lql_status status;
 
   load_range_term(selector, &term);
-  first = 1;
-  status = selector_json_putc(out, '{', error);
+  status = selector_json_literal(out, "{\"field\":", error);
   if (status != LQL_STATUS_OK ||
-      (status = selector_json_comma(out, &first, error)) != LQL_STATUS_OK ||
-      (status = selector_json_key(out, "field", error)) != LQL_STATUS_OK ||
       (status = selector_json_string(out, term.field.data, term.field.len,
                                      error)) != LQL_STATUS_OK ||
-      (status = write_range_bound_member(out, "gt", &term.gt, &first, error)) !=
+      (status = write_range_bound_member(out, ",\"gt\":", &term.gt, error)) !=
           LQL_STATUS_OK ||
-      (status = write_range_bound_member(out, "gte", &term.gte, &first,
-                                         error)) != LQL_STATUS_OK ||
-      (status = write_range_bound_member(out, "lt", &term.lt, &first, error)) !=
+      (status = write_range_bound_member(out, ",\"gte\":", &term.gte, error)) !=
           LQL_STATUS_OK ||
-      (status = write_range_bound_member(out, "lte", &term.lte, &first,
-                                         error)) != LQL_STATUS_OK) {
+      (status = write_range_bound_member(out, ",\"lt\":", &term.lt, error)) !=
+          LQL_STATUS_OK ||
+      (status = write_range_bound_member(out, ",\"lte\":", &term.lte, error)) !=
+          LQL_STATUS_OK) {
     return status;
   }
   return selector_json_putc(out, '}', error);
