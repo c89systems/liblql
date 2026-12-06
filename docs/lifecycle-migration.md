@@ -122,5 +122,7 @@ not as unfinished migration items in this ledger.
   each have dedicated output directories under `build/`. Selected runs
   require prepared toolchains and a current native Lua SDK and runner.
 - The signed, tagged release builds from clean state and writes its full
-  artifact inventory to `dist/`. The upload list verifies exact filenames and
-  checksums, and includes both Darwin archives when osxcross is ready.
+  artifact inventory to `dist/`. Full cleanup removes read-only generated
+  directories, including checkout-local Go module caches. The upload list
+  verifies exact filenames and checksums, and includes both Darwin archives
+  when osxcross is ready.
