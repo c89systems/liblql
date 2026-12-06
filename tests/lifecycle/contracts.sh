@@ -139,7 +139,10 @@ for round in one two; do
   ln -s nested/data "$work/$round/payload/link"
   touch -t 203001010000 "$work/$round/payload/nested/data"
   sh scripts/create_tar_gz.sh "$work/$round" "$work/$round.tar.gz" payload
-  LQL_DIST_DIR="$work/$round/dist" LQL_LUA_PACKAGE_BUILD_DIR="$work/$round/lua" sh scripts/package_lua.sh >"$work/$round.log" 2>&1
+  ln -s dist "$work/$round/output"
+  export LQL_DIST_DIR="$work/$round/output"
+  LQL_LUA_PACKAGE_BUILD_DIR="$work/$round/lua" sh scripts/package_lua.sh >"$work/$round.log" 2>&1
+  sh scripts/package-verify.sh checksums
  )
 done
 cmp "$work/one.tar.gz" "$work/two.tar.gz" || fail 'tar bytes depend on staging metadata'

@@ -11,15 +11,16 @@ lql_lua_version_stage=build/package-lua-version
 lql_package_output() {
   CDPATH= cd -P -- "$root" || return 1
   root=$PWD
-  dist_dir=${LQL_DIST_DIR:-dist}
-  release_dir=$(realpath -m -- "$dist_dir")
+  release_output=${LQL_DIST_DIR:-dist}
+  release_dir=$(realpath -m -- "$release_output") || return 1
+  dist_dir=$release_dir
   binary_output=${LQL_BINARY_PACKAGE_DIR:-build/package-binary}
   binary_dir=$(realpath -m -- "$binary_output")
   package_stage=build/package
   release_stage=$(realpath -m -- "$package_stage")
   checksum_suffix=CHECKSUMS
   if lql_paths_overlap "$binary_dir" "$release_dir"; then
-    printf 'binary rehearsal: %s overlaps release output %s\n' "$binary_output" "$dist_dir" >&2
+    printf 'binary rehearsal: %s overlaps release output %s\n' "$binary_output" "$release_output" >&2
     return 1
   fi
   if lql_paths_overlap "$binary_dir" "$release_stage"; then
@@ -27,7 +28,7 @@ lql_package_output() {
     return 1
   fi
   if lql_paths_overlap "$release_dir" "$release_stage"; then
-    printf 'package: release output %s overlaps staging %s\n' "$dist_dir" "$release_stage" >&2
+    printf 'package: release output %s overlaps staging %s\n' "$release_output" "$release_stage" >&2
     return 1
   fi
   case "$1" in
@@ -44,7 +45,6 @@ lql_package_output() {
         "$root/build/"*) ;;
         *) printf '%s\n' 'package matrix: selected targets need a dedicated LQL_DIST_DIR under build/' >&2; return 1 ;;
       esac
-      dist_dir=$release_dir
       checksum_suffix=SELECTED-SHA256
       lql_check_rehearsal_inventory selected || return 1
       ;;

@@ -1,8 +1,9 @@
 #!/bin/sh
 set -eu
 
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-dist_dir=${LQL_DIST_DIR:-dist}
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+. "$root/scripts/package_output.sh"
+lql_package_output release
 work=${LQL_SOURCE_MANIFEST_EXACTNESS_DIR:-"$root/build/source-manifest-exactness"}
 project=liblql
 

@@ -5,11 +5,11 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 cd "$root"
 
 project=liblql
-dist_dir=${LQL_DIST_DIR:-dist}
+dist_dir=$(realpath -m -- "${LQL_DIST_DIR:-dist}")
 mode=${1:---complete}
 case "$mode" in
   --complete)
-    if [ "$(realpath -m -- "$dist_dir")" != "$root/dist" ]; then
+    if [ "$dist_dir" != "$root/dist" ]; then
       printf '%s\n' 'release upload list: requires the release inventory in dist/' >&2
       exit 1
     fi

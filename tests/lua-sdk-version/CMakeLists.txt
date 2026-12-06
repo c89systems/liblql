@@ -24,6 +24,10 @@ write_basic_package_version_file(
   VERSION "${LQL_FIXTURE_VERSION_METADATA}" COMPATIBILITY SameMinorVersion)
 
 set(LQL_RESOLVED_VERSION "${LQL_FIXTURE_CONSUMER_VERSION}")
+if(LQL_FIXTURE_SEARCH_PATH)
+  set(CMAKE_PREFIX_PATH "${LQL_LUA_SDK_PREFIX}")
+  unset(LQL_LUA_SDK_PREFIX)
+endif()
 include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/LqlLuaSdk.cmake")
 if(NOT liblql_VERSION VERSION_EQUAL LQL_FIXTURE_SDK_VERSION)
   message(FATAL_ERROR "Expected SDK fixture ${LQL_FIXTURE_SDK_VERSION}, found ${liblql_VERSION}")

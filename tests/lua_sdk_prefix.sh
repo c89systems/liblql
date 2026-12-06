@@ -128,18 +128,22 @@ fi
 grep -Fq 'requested version "0.4.1"' "$work/older.log" || {
   cat "$work/older.log"; fail 'older SDK failure did not come from the compatibility check';
 }
-if check_sdk_version 0.4.1 0.5.0 -DLQL_FIXTURE_VERSION_METADATA=0.4.1 >"$work/version-mismatch.log" 2>&1; then
-  fail 'accepted incompatible SDK with different CMake version metadata'
-fi
-grep -Fq 'version metadata does not match the package config' "$work/version-mismatch.log" || {
-  cat "$work/version-mismatch.log"; fail 'missing mismatched SDK version diagnostic';
-}
-if check_sdk_version 0.4.2 0.4.2 -DLQL_FIXTURE_HEADER_VERSION=0.5.0 >"$work/header-mismatch.log" 2>&1; then
-  fail 'accepted SDK with a mismatched public version header'
-fi
-grep -Fq 'version metadata does not match the public header' "$work/header-mismatch.log" || {
-  cat "$work/header-mismatch.log"; fail 'missing mismatched SDK header diagnostic';
-}
+for search_path in OFF ON; do
+  if check_sdk_version 0.4.1 0.5.0 -DLQL_FIXTURE_VERSION_METADATA=0.4.1 \
+    -DLQL_FIXTURE_SEARCH_PATH="$search_path" >"$work/version-mismatch.log" 2>&1; then
+    fail 'accepted incompatible SDK with different CMake version metadata'
+  fi
+  grep -Fq 'version metadata does not match the package config' "$work/version-mismatch.log" || {
+    cat "$work/version-mismatch.log"; fail 'missing mismatched SDK version diagnostic';
+  }
+  if check_sdk_version 0.4.2 0.4.2 -DLQL_FIXTURE_HEADER_VERSION=0.5.0 \
+    -DLQL_FIXTURE_SEARCH_PATH="$search_path" >"$work/header-mismatch.log" 2>&1; then
+    fail 'accepted SDK with a mismatched public version header'
+  fi
+  grep -Fq 'version metadata does not match the public header' "$work/header-mismatch.log" || {
+    cat "$work/header-mismatch.log"; fail 'missing mismatched SDK header diagnostic';
+  }
+done
 
 mkdir "$work/empty"
 if cmake -S "$root" -B "$work/runner" \
