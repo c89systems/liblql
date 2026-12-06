@@ -300,6 +300,11 @@ prepared target SDK in `CMAKE_PREFIX_PATH` with
 `LQL_LUA_SDK_PREFIX` unset. Both paths support standard and native multiarch
 SDK layouts. Use a separate prefix for each SDK installation so its headers,
 libraries, and package metadata share one identity.
+Both discovery routes trust the SDK metadata and the files it loads. CMake
+Config mode evaluates the package files and their symlink targets during
+`find_package`. liblql then checks the resolved paths and version consistency
+before using the imported SDK. Checking metadata before evaluation would require
+separate inspection or isolated configuration.
 Native Lua and install smoke checks share one prepared SDK. Managed SDK
 refreshes require prefix-relative installation directories and reject prefixes
 that contain unrelated files.
