@@ -195,6 +195,17 @@ cp "$root/scripts/check_source_manifest_exactness.sh" "$checkout/scripts/"
   unset LQL_PACKAGE_VERIFY_DIR LQL_SOURCE_PACKAGE_BUILD_DIR LQL_LUA_PACKAGE_BUILD_DIR
   unset LQL_SOURCE_REHEARSAL_DIR LQL_LUA_REHEARSAL_DIR
   export LQL_DIST_DIR=dist LQL_BINARY_PACKAGE_DIR=build/rehearsal
+  ln -s ../dist build/final-release-link
+  printf 'prior release inventory\n' >dist/retained
+  : >"$TRACE"
+  if make --no-print-directory release LQL_DIST_DIR=build/final-release-link LQL_RELEASE_TARGETS= \
+    LQL_BINARY_PACKAGE_DIR=dist >"$work/overlap.log" 2>&1; then
+    fail 'final release accepted a binary rehearsal in dist'
+  fi
+  grep -Fq 'overlaps release output dist' "$work/overlap.log" || fail 'missing final release output diagnostic'
+  [[ ! -s "$TRACE" && -L build/final-release-link ]] || fail 'final release started its gates or cleaned before path validation'
+  grep -Fxq 'prior release inventory' dist/retained || fail 'final release discarded its previous inventory'
+  rm build/final-release-link dist/retained
   : >"$TRACE"
   if make --no-print-directory lua-rock LQL_LUA_SDK_PREFIX=build/luarocks/sdk \
     LQL_LUAROCKS_TREE=build/luarocks >"$work/overlap.log" 2>&1; then
@@ -435,6 +446,8 @@ cp "$root/scripts/check_source_manifest_exactness.sh" "$checkout/scripts/"
   mkdir "$literal_output"
   cp "dist/$sdk" dist/liblql-0.4.1-CHECKSUMS "$literal_output/"
   LQL_DIST_DIR="$literal_output" sh scripts/package_verify.sh checksums
+  mv "$literal_output" build/liblql-rehearsal.tar.gz
+  LQL_DIST_DIR=build/liblql-rehearsal.tar.gz sh scripts/package_verify.sh checksums
   mkdir build/other-workspace
   printf 'preserve this workspace\n' >build/other-workspace/keep
   ln -s other-workspace build/verification-link

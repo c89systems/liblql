@@ -52,9 +52,11 @@ fi
 release_line=$(grep -n '^release:$' "$makefile" | cut -d: -f1 | head -1)
 guard_line=$((release_line + 1))
 guard_cmd=$(sed -n "${guard_line}p" "$makefile")
-version_line=$((release_line + 2))
-clean_line=$((release_line + 3))
-pipeline_line=$((release_line + 4))
+inputs_line=$((release_line + 2))
+version_line=$((release_line + 3))
+clean_line=$((release_line + 4))
+pipeline_line=$((release_line + 5))
+inputs_cmd=$(sed -n "${inputs_line}p" "$makefile")
 version_cmd=$(sed -n "${version_line}p" "$makefile")
 clean_cmd=$(sed -n "${clean_line}p" "$makefile")
 pipeline_cmd=$(sed -n "${pipeline_line}p" "$makefile")
@@ -63,8 +65,12 @@ if [ "$guard_cmd" != "${tab}@sh scripts/check_release_commit.sh" ]; then
   printf '%s\n' 'release target check: release must verify branch, tag and signature before cleaning' >&2
   exit 1
 fi
+if [ "$inputs_cmd" != "${tab}@\$(MAKE) release-matrix-inputs LQL_DIST_DIR=dist" ]; then
+  printf 'release target check: release must validate the dist workspace before cleaning\n' >&2
+  exit 1
+fi
 if [ "$version_cmd" != "${tab}@\$(MAKE) lifecycle-version-contract" ]; then
-  printf 'release target check: release must run lifecycle-version-contract first\n' >&2
+  printf 'release target check: release must run lifecycle-version-contract before cleaning\n' >&2
   exit 1
 fi
 

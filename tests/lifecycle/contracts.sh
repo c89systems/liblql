@@ -13,6 +13,7 @@ mkdir -p "$work/checkout/scripts" "$work/checkout/build" "$work/sibling"
 mkdir -p "$work/checkout/cmake"
 cp cmake/LqlCachePaths.cmake "$work/checkout/cmake/"
 cp scripts/{check_owned_path,remove_path,install_lua_sdk,package_output}.sh "$work/checkout/scripts/"
+cp scripts/build_lua_rock.sh "$work/checkout/scripts/"
 cp scripts/validate_luarocks.sh "$work/checkout/scripts/"
 cat >"$work/checkout/scripts/package-verify.sh" <<'VERIFY'
 #!/bin/sh
@@ -28,6 +29,18 @@ validator=$work/checkout/scripts/validate_luarocks.sh
   fail 'standalone Lua validator ignored the rehearsal override'
 [[ $(LQL_LUA_REHEARSAL_DIR=build/custom-rock LQL_DIST_DIR=dist sh "$validator") == dist ]] ||
   fail 'standalone Lua validator ignored the explicit artifact directory'
+lua_headers=$work/checkout/build/debug-lua/lua-5.5.1/src
+mkdir -p "$lua_headers" "$work/checkout/build/release/generated/include/lql" "$work/checkout/build/luarocks"
+touch "$lua_headers/lua.h"
+printf '#define LQL_VERSION "0.4.1"\n' >"$work/checkout/build/release/generated/include/lql/version.h"
+printf 'existing rock\n' >"$work/checkout/build/luarocks/keep"
+if env -u LQL_LUA_SDK_PREFIX -u LQL_LUAROCKS_TREE LIBLQL_TOOLCHAIN_OVERRIDE=1 CC="$(command -v cc)" \
+  LQL_LUA_ROCK_LUA_INCDIR="$lua_headers" sh "$work/checkout/scripts/build_lua_rock.sh" \
+  >"$work/missing-default-sdk.log" 2>&1; then
+  fail 'rock refresh accepted a missing default SDK'
+fi
+grep -Fq 'expected a prepared liblql SDK' "$work/missing-default-sdk.log" || fail 'missing default SDK diagnostic'
+grep -Fxq 'existing rock' "$work/checkout/build/luarocks/keep" || fail 'rock refresh deleted the existing tree'
 mkdir "$work/sibling/sdk-scratch"
 ln -s "$work/sibling/sdk-scratch" "$work/checkout/build/tmp"
 if sh "$work/checkout/scripts/install_lua_sdk.sh" "$work/checkout/build/producer" \

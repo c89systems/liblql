@@ -76,6 +76,12 @@ if [ "$physical_sdk" != "$root/build/lua-sdk" ]; then
   sh "$root/scripts/install_lua_sdk.sh" "$root/build/release" "$sdk_prefix"
 fi
 sdk_prefix=$physical_sdk
+if [ ! -f "$sdk_prefix/include/lql/lql.h" ] || [ ! -f "$sdk_prefix/lib/liblql.so" ] ||
+   ! grep -Fxq "#define LQL_VERSION \"$version\"" "$sdk_prefix/include/lql/version.h"; then
+  printf 'lua-rock: expected a prepared liblql SDK for %s in %s. Run make build-debug-lua.\n' \
+    "$version" "$sdk_prefix" >&2
+  exit 1
+fi
 sh "$root/scripts/remove_path.sh" "$tree" "$rockspec_dir" "$source_dir"
 mkdir -p "$rockspec_dir" "$source_dir/lua/bin" "$source_dir/lua/lql"
 cp "$root/lua/lql_core.c" "$source_dir/lua/"

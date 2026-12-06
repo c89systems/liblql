@@ -337,6 +337,7 @@ prerelease-live:
 
 release:
 	@sh scripts/check_release_commit.sh
+	@$(MAKE) release-matrix-inputs LQL_DIST_DIR=dist
 	@$(MAKE) lifecycle-version-contract
 	@$(MAKE) clean
 	@$(MAKE) release-pipeline LQL_DIST_DIR=dist

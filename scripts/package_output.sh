@@ -110,7 +110,7 @@ lql_release_manifest_is_complete() (
 lql_verify_package_manifest() (
   manifest=$1
   listed=$({ printf 'f %s\n' "${manifest##*/}"; awk '{print "f " $2}' "$manifest"; } | LC_ALL=C sort)
-  artifacts=$(find "$dist_dir" -maxdepth 1 \
+  artifacts=$(find "$dist_dir" -mindepth 1 -maxdepth 1 \
     \( -name 'liblql-*.tar.gz' -o -name 'clql-*.tar.gz' -o \
        -name 'liblql-*-1.rockspec' -o -name 'liblql-*-1.src.rock' -o \
        -name 'liblql-*-CHECKSUMS' -o -name 'liblql-*-BINARY-SHA256' -o \
