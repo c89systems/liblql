@@ -755,14 +755,7 @@ verify_lua_src_rock() {
   # Build the exact extracted source-rock bytes against the installed public
   # SDK, then execute them with the selected collection's Lua runtime.
   release_tree=$(realpath -m "$work/released-lua-tree")
-  sdk_prefix=$repo/build/lua-sdk
-  lua_include=$repo/build/debug-lua/lua-5.5.1/src
-  lua_runner=$repo/build/debug-lua/lql_lua_runner
-  if [ ! -f "$lua_include/lua.h" ] || [ ! -x "$lua_runner" ] ||
-     [ ! -f "$sdk_prefix/lib/liblql.so.0" ]; then
-    printf '%s\n' 'package verify: prepare native Lua prerequisites with make build-debug-lua' >&2
-    exit 1
-  fi
+  lql_check_lua_package_prerequisites "$repo"
   description=$(scripts/cpkt-toolchains.sh discover x86_64-linux-gnu)
   lua_cc=$(printf '%s\n' "$description" | sed -n 's/^cc=//p')
   (

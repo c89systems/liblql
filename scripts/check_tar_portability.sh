@@ -62,7 +62,7 @@ exec "$LQL_REAL_TAR" "${args[@]}"
 EOF
 chmod +x "$fakebin/tar"
 
-LQL_EXPECT_BSD_FLAGS=1 LQL_EXPECT_SORTED_LIST=1 \
+CDPATH=. LQL_EXPECT_BSD_FLAGS=1 LQL_EXPECT_SORTED_LIST=1 \
   LQL_REAL_TAR=$real_tar PATH=$fakebin:$PATH \
   sh scripts/create_tar_gz.sh "$base" "$archive" root
 
@@ -81,7 +81,7 @@ fi
 first_hash=$(sha256sum "$archive" | sed 's/ .*//')
 
 touch "$base/root/file.txt"
-LQL_EXPECT_BSD_FLAGS=1 LQL_EXPECT_SORTED_LIST=1 \
+CDPATH=. LQL_EXPECT_BSD_FLAGS=1 LQL_EXPECT_SORTED_LIST=1 \
   LQL_REAL_TAR=$real_tar PATH=$fakebin:$PATH \
   sh scripts/create_tar_gz.sh "$base" "$archive" root
 second_hash=$(sha256sum "$archive" | sed 's/ .*//')

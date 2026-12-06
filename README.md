@@ -170,7 +170,8 @@ supplies final-byte verification, including the native SDK and CLI.
 `make prerelease` requires the full target matrix. Target selection through
 `LQL_RELEASE_TARGETS` is available for standalone matrix preparation with a
 dedicated `LQL_DIST_DIR` under `build/`. Its `SELECTED-SHA256` manifest records
-ownership for subsequent refreshes.
+ownership for subsequent refreshes. Run `make build-debug-lua` with the same
+candidate version before a selected rehearsal to prepare its Lua verifier.
 `TEST_ALL_GATES` selects local checks for `make test-all`. The prerelease and
 final release graphs use the standard gate list.
 Host version/tag/source-packaging behavior runs once; five small cache-routing

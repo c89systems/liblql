@@ -35,7 +35,7 @@ if printf '%s\n' "$tar_version" | grep 'GNU tar' >/dev/null 2>&1; then
     --mtime='UTC 1970-01-01' -cf "$tmp_tar" "$root_name"
 elif printf '%s\n' "$tar_version" | grep -Ei 'bsdtar|libarchive' \
     >/dev/null 2>&1; then
-  (cd "$base_dir" && find "$root_name" \( -type f -o -type l \) -print) |
+  (CDPATH= cd -- "$base_dir" && find "$root_name" \( -type f -o -type l \) -print) |
     LC_ALL=C sort >"$tmp_list"
   tar -C "$base_dir" --uid 0 --gid 0 --uname root --gname root \
     -cf "$tmp_tar" -T "$tmp_list"

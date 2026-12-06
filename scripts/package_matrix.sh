@@ -60,6 +60,10 @@ case "$seen" in
     fi
     ;;
 esac
+if [ "$scope" = selected ]; then
+  version=$(sh scripts/print_release_version.sh)
+  lql_check_lua_package_prerequisites "$root" "$version"
+fi
 [ "$check_only" != 1 ] || exit 0
 
 mode=reset

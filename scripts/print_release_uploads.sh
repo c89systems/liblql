@@ -6,6 +6,7 @@ cd "$root"
 
 project=liblql
 dist_dir=$(realpath -m -- "${LQL_DIST_DIR:-dist}")
+output_dir=$dist_dir
 mode=${1:---complete}
 case "$mode" in
   --complete)
@@ -13,7 +14,7 @@ case "$mode" in
       printf '%s\n' 'release upload list: requires the release inventory in dist/' >&2
       exit 1
     fi
-    dist_dir=dist
+    output_dir=dist
     ;;
   --verify-inventory) ;;
   *) printf 'release upload list: unknown option: %s\n' "$mode" >&2; exit 1 ;;
@@ -38,7 +39,7 @@ if [ "$mode" = --complete ]; then
   fi
   lql_verify_package_manifest "$manifest"
 fi
-printf '%s\n' "$manifest"
+printf '%s/%s\n' "$output_dir" "${manifest##*/}"
 
 awk '{print $2}' "$manifest" | sort | while IFS= read -r artifact; do
   path=$dist_dir/$artifact
@@ -47,5 +48,5 @@ awk '{print $2}' "$manifest" | sort | while IFS= read -r artifact; do
       "$path" >&2
     exit 1
   fi
-  printf '%s\n' "$path"
+  printf '%s/%s\n' "$output_dir" "$artifact"
 done

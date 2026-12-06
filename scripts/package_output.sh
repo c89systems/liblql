@@ -121,9 +121,24 @@ lql_verify_package_manifest() (
     printf 'listed:\n%s\nartifacts:\n%s\n' "$listed" "$artifacts" >&2
     exit 1
   fi
-  cd "$dist_dir" || exit 1
-  sha256sum --strict -c -- "${manifest##*/}" >/dev/null
+  CDPATH= cd -- "$dist_dir" || exit 1
+  sha256sum --strict --quiet -c -- "${manifest##*/}" >&2
 )
+
+lql_check_lua_package_prerequisites() {
+  sdk_prefix=$1/build/lua-sdk
+  lua_include=$1/build/debug-lua/lua-5.5.1/src
+  lua_runner=$1/build/debug-lua/lql_lua_runner
+  if [ ! -f "$lua_include/lua.h" ] || [ ! -x "$lua_runner" ] ||
+     [ ! -f "$sdk_prefix/lib/liblql.so.0" ] || [ ! -f "$sdk_prefix/include/lql/lql.h" ]; then
+    printf '%s\n' 'package verify: prepare native Lua prerequisites with make build-debug-lua' >&2
+    return 1
+  fi
+  if [ "$#" -gt 1 ] && ! grep -Fxq "#define LQL_VERSION \"$2\"" "$sdk_prefix/include/lql/version.h"; then
+    printf 'package verify: prepare the native Lua SDK for %s with make build-debug-lua\n' "$2" >&2
+    return 1
+  fi
+}
 
 lql_check_matrix_output() (
   for rehearsal in "$lql_source_rehearsal" "$lql_lua_rehearsal"; do

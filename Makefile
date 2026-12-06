@@ -198,7 +198,7 @@ thread-stack-check: test-release musl-stack-check
 musl-stack-check: test
 	@sh scripts/check_thread_stack.sh
 
-cross-build: release-matrix-inputs build-debug-lua thread-stack-check
+cross-build: release-matrix-inputs $(if $(LQL_RELEASE_TARGETS),,build-debug-lua thread-stack-check)
 	@sh scripts/cross_build.sh
 
 cross-test:
@@ -317,7 +317,7 @@ verify-release-privacy:
 release-matrix-inputs:
 	@sh scripts/package_matrix.sh --check-inputs
 
-release-matrix: release-matrix-inputs build-debug-lua
+release-matrix: release-matrix-inputs $(if $(LQL_RELEASE_TARGETS),,build-debug-lua)
 	@sh scripts/run_linux_release_matrix.sh
 
 # The matrix supplies binary artifact proof and source reconstruction supplies

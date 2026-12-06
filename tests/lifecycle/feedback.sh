@@ -198,6 +198,8 @@ grep -Fxq 'locally maintained' "$binary_output/verify" || fail 'binary rehearsal
 cp "$root/scripts/check_owned_path.sh" "$checkout/scripts/"
 cp "$root/scripts/"{build_lua_rock.sh,package_matrix.sh,package_source.sh,package_lua.sh} "$checkout/scripts/"
 cp "$root/scripts/check_source_manifest_exactness.sh" "$checkout/scripts/"
+cp "$work/step" "$checkout/scripts/cross_build.sh"
+printf '#!/bin/sh\nprintf "%%s\\n" 0.4.1\n' >"$checkout/scripts/print_release_version.sh"
 (
   cd "$checkout"
   root=$checkout
@@ -332,9 +334,25 @@ cp "$root/scripts/check_source_manifest_exactness.sh" "$checkout/scripts/"
       fail "missing $operation output diagnostic"
     [[ ! -s "$TRACE" ]] || fail "$operation started prerequisites before rejecting its output"
   done
-  LQL_DIST_DIR=build/selected LQL_RELEASE_TARGETS=x86_64-linux-gnu \
-    sh scripts/package_matrix.sh --check-inputs
-  [[ ! -e build/selected ]] || fail 'matrix input check created outputs'
+  : >"$TRACE"
+  if make --no-print-directory release-matrix LQL_DIST_DIR=build/selected LQL_RELEASE_TARGETS=x86_64-linux-gnu \
+    >"$work/overlap.log" 2>&1; then
+    fail 'selected matrix accepted missing native Lua prerequisites'
+  fi
+  grep -Fq 'prepare native Lua prerequisites with make build-debug-lua' "$work/overlap.log" ||
+    fail 'missing native Lua prerequisite diagnostic'
+  [[ ! -s "$TRACE" && ! -e build/selected ]] || fail 'selected matrix wrote outputs before checking prerequisites'
+  mkdir -p build/lua-sdk/include/lql build/lua-sdk/lib build/debug-lua/lua-5.5.1/src
+  touch build/lua-sdk/include/lql/lql.h build/lua-sdk/lib/liblql.so.0 build/debug-lua/lua-5.5.1/src/lua.h
+  printf '#define LQL_VERSION "0.4.1"\n' >build/lua-sdk/include/lql/version.h
+  : >build/debug-lua/lql_lua_runner
+  chmod +x build/debug-lua/lql_lua_runner
+  for operation in release-matrix cross-build; do
+    : >"$TRACE"
+    make --no-print-directory "$operation" LQL_DIST_DIR=build/selected LQL_RELEASE_TARGETS=x86_64-linux-gnu \
+      >"$work/overlap.log" 2>&1 || { cat "$work/overlap.log"; fail "$operation failed with prepared Lua prerequisites"; }
+    [[ $(wc -l <"$TRACE") == 1 ]] || fail "$operation refreshed a borrowed prerequisite"
+  done
   for directory in build/package-source-rehearsal build/package-lua-rehearsal build/custom-rehearsal; do
     mkdir "$directory"
     (
@@ -532,8 +550,18 @@ cp "$root/scripts/check_source_manifest_exactness.sh" "$checkout/scripts/"
   LQL_DIST_DIR="$linux_inventory" sh scripts/print_release_uploads.sh --verify-inventory >"$work/inventory"
   [[ $(wc -l <"$work/inventory") == 17 ]] || fail 'rehearsal verification lost its inventory'
   cp "$linux_inventory/"* dist/
-  make --no-print-directory release-upload-list LQL_DIST_DIR=dist >"$work/upload-list"
+  mkdir -p "$work/foreign-root/dist"
+  cp "$linux_inventory/"* "$work/foreign-root/dist/"
+  CDPATH="$work/foreign-root" make --no-print-directory release-upload-list LQL_DIST_DIR=dist >"$work/upload-list"
   [[ $(wc -l <"$work/upload-list") == 17 ]] || fail 'complete release upload list lost artifacts'
+  [[ -z $(grep -v '^dist/' "$work/upload-list") ]] || fail 'release upload listed paths outside dist'
+  printf 'locally corrupted archive\n' >"dist/$sdk"
+  if CDPATH="$work/foreign-root" make --no-print-directory release-upload-list LQL_DIST_DIR=dist \
+    >"$work/upload.log" 2>&1; then
+    fail 'release upload verified the foreign copy instead of the local archive'
+  fi
+  grep -Fq "$sdk: FAILED" "$work/upload.log" || fail 'missing local release checksum failure'
+  cp "$linux_inventory/$sdk" "dist/$sdk"
   sed -i '1s/^[^ ]*/invalid/' "dist/$manifest"
   if make --no-print-directory release-upload-list LQL_DIST_DIR=dist >"$work/upload.log" 2>&1; then
     fail 'listed a release manifest with a malformed checksum record'
