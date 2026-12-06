@@ -24,25 +24,41 @@ if [ -d "$prefix" ]; then
     printf 'Lua SDK: no ownership inventory in %s. Restage into an empty prefix.\n' "$prefix" >&2
     exit 1
   fi
+  blocked=$(find "$prefix" -type d \( ! -writable -o ! -executable \) -print -quit)
+  if [ -n "$blocked" ]; then
+    printf 'Lua SDK: cannot retire the installation directory: %s\n' "$blocked" >&2
+    exit 1
+  fi
 fi
 
-if [ ! -f "$build_dir/check-sdk-stage.cmake" ] || [ ! -f "$build_dir/sdk-stage-libdir.txt" ]; then
+if [ ! -f "$build_dir/check-sdk-stage.cmake" ] || [ ! -f "$build_dir/sdk-stage-libdir.txt" ] ||
+   [ ! -f "$build_dir/sdk-stage-readelf.txt" ]; then
   printf 'Lua SDK: configure the SDK producer before staging: %s\n' "$build_dir" >&2
   exit 1
 fi
 cmake -P "$build_dir/check-sdk-stage.cmake"
 libdir=$(cat "$build_dir/sdk-stage-libdir.txt")
+readelf=$(cat "$build_dir/sdk-stage-readelf.txt")
 
 # Keep the staged tree and rollback copy on the prefix's filesystem.
 parent=$(dirname -- "$prefix")
 mkdir -p "$parent"
 stage=$(mktemp -d "$parent/.lua-sdk-install.XXXXXXXX")
 cleanup() {
+  status=$?
+  trap - EXIT
   trap '' HUP INT TERM
   if [ -d "$stage/previous" ] && [ ! -e "$prefix" ]; then
-    mv -T -- "$stage/previous" "$prefix" || return
+    mv -T -- "$stage/previous" "$prefix" || {
+      printf 'Lua SDK: rollback failed. Previous SDK retained in %s/previous\n' "$stage" >&2
+      exit 1
+    }
   fi
-  sh "$root/scripts/remove_path.sh" "$stage"
+  sh "$root/scripts/remove_path.sh" "$stage" || {
+    printf 'Lua SDK: failed to remove staging workspace: %s\n' "$stage" >&2
+    exit 1
+  }
+  exit "$status"
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
@@ -83,7 +99,7 @@ if [ -n "$displaced" ]; then
 fi
 version=$(sed -n 's/^#define LQL_VERSION "\(.*\)"/\1/p' "$build_dir/generated/include/lql/version.h")
 if ! cmake -S "$root/cmake/lua-sdk-check" -B "$stage/check" -G Ninja \
-  -DCMAKE_TOOLCHAIN_FILE= -DCMAKE_INSTALL_LIBDIR="$libdir" \
+  -DCMAKE_TOOLCHAIN_FILE= -DCMAKE_INSTALL_LIBDIR="$libdir" -DCMAKE_READELF="$readelf" \
   -DLQL_LUA_SDK_PREFIX="$staged_sdk" -DLQL_RESOLVED_VERSION="$version"; then
   printf '%s\n' 'Lua SDK: staged install did not form a complete SDK prefix' >&2
   exit 1

@@ -437,6 +437,8 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/check-sdk-stage.cmake" CONTENT
   "if(NOT \"${lql_sdk_stage_error}\" STREQUAL \"\")\n  message(FATAL_ERROR \"${lql_sdk_stage_error}\")\nendif()\n")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/sdk-stage-libdir.txt"
   CONTENT "${CMAKE_INSTALL_LIBDIR}\n")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/sdk-stage-readelf.txt"
+  CONTENT "${CMAKE_READELF}\n")
 
 if(LQL_INSTALL)
   install(DIRECTORY include/lql

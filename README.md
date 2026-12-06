@@ -314,8 +314,9 @@ before using the imported SDK. Checking metadata before evaluation would require
 separate inspection or isolated configuration.
 Native Lua and install smoke checks share one prepared SDK. Managed SDK
 refreshes require prefix-relative installation directories and an ownership
-inventory in any nonempty destination. Create a managed SDK in a dedicated,
-empty prefix under `build/` or `.cache/`.
+inventory in any nonempty destination. Keep the installation directories
+writable for refreshes. Create a managed SDK in a dedicated, empty prefix under
+`build/` or `.cache/`.
 `make lua-rock` uses the local SDK by default and reuses a runner that
 loads the selected SDK library. For another installation it prepares its own runner.
 An explicitly supplied `LQL_LUA_RUNNER` must match the selected SDK.

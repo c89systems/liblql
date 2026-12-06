@@ -170,9 +170,14 @@ function(lql_require_sdk_shared_library path)
   if(NOT IS_DIRECTORY "${path}")
     file(READ "${path}" magic LIMIT 4 HEX)
     if(magic STREQUAL "7f454c46")
-      # ELF e_type follows the 16-byte identifier. ET_DYN is 3.
-      file(READ "${path}" type OFFSET 16 LIMIT 2 HEX)
-      if(type STREQUAL "0300" OR type STREQUAL "0003")
+      execute_process(COMMAND "${CMAKE_COMMAND}" -E env LC_ALL=C "${CMAKE_READELF}" -h -d "${path}"
+        RESULT_VARIABLE status OUTPUT_VARIABLE elf ERROR_QUIET)
+      if(NOT status STREQUAL "0")
+        message(FATAL_ERROR "Unable to inspect the liblql ELF library with '${CMAKE_READELF}': ${path}")
+      endif()
+      if(elf MATCHES "Type:[ \t]+DYN" AND
+         elf MATCHES "\\(SONAME\\)[^\n]*\\[liblql\\.so\\.0\\]" AND
+         NOT elf MATCHES "\\(FLAGS_1\\)[^\n]*[ \t]PIE([ \t]|\n|$)")
         return()
       endif()
     elseif(magic MATCHES "^(cefaedfe|cffaedfe|feedface|feedfacf)$")

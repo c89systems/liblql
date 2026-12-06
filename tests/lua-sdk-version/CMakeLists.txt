@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 project(liblql_sdk_version_fixture LANGUAGES NONE)
 
 include(CMakePackageConfigHelpers)
+find_program(CMAKE_READELF NAMES readelf REQUIRED)
 set(CMAKE_INSTALL_LIBDIR lib)
 set(LQL_LUA_SDK_PREFIX "${CMAKE_CURRENT_BINARY_DIR}/sdk")
 file(COPY "${LQL_FIXTURE_SDK}/include" "${LQL_FIXTURE_SDK}/lib"

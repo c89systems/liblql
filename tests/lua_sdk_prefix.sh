@@ -151,12 +151,13 @@ cp -a "$root/build/lua-sdk" "$static_sdk"
 static_config=$static_sdk/lib/cmake/liblql/liblqlConfig.cmake
 cp "$static_config" "$work/static-config"
 cp "$static_sdk/lib/liblql.a" "$static_sdk/lib/librenamed.so.0"
-for library in liblql.a librenamed.so.0; do
+cp "$root/build/release/clql" "$static_sdk/lib/libpie.so.0"
+for library in liblql.a librenamed.so.0 libpie.so.0; do
   cp "$work/static-config" "$static_config"
   printf 'set_property(TARGET liblql::lql_shared PROPERTY IMPORTED_LOCATION_RELEASE "%s/lib/%s")\n' \
     "$static_sdk" "$library" >>"$static_config"
   if configure_sdk_route explicit "$static_sdk" >"$work/static.log" 2>&1; then
-    fail "accepted an archive as the installed shared library: $library"
+    fail "accepted a non-library as the installed shared library: $library"
   fi
   grep -Fq 'SDK shared export must name a shared library file' "$work/static.log" ||
     { cat "$work/static.log"; fail "missing shared library diagnostic for $library"; }
@@ -449,6 +450,45 @@ for inventory in typed path-only; do
   cmp "$work/replacement" "$changed_sdk/lib/liblql.so"
   [[ $(readlink "$config_version") == "$work/replacement" ]] || fail 'refresh replaced a changed SDK entry'
 done
+
+readonly_sdk=$work/readonly-sdk
+cp -a "$root/build/lua-sdk" "$readonly_sdk"
+chmod a-w "$readonly_sdk/lib"
+if [[ ! -w "$readonly_sdk/lib" ]]; then
+  readonly_inode=$(stat -c %i -- "$readonly_sdk")
+  if sh scripts/install_lua_sdk.sh "$root/build/release" "$readonly_sdk" >"$work/readonly-sdk.log" 2>&1; then
+    fail 'refresh accepted an SDK that could not be retired'
+  fi
+  grep -Fq "cannot retire the installation directory: $readonly_sdk/lib" "$work/readonly-sdk.log" ||
+    { cat "$work/readonly-sdk.log"; fail 'missing read-only SDK diagnostic'; }
+  [[ $(stat -c %i -- "$readonly_sdk") == "$readonly_inode" ]] || fail 'refresh replaced a read-only SDK'
+fi
+chmod u+w "$readonly_sdk/lib"
+
+mkdir "$work/deny-cleanup"
+cat >"$work/deny-cleanup/find" <<'FIND'
+#!/bin/sh
+set -eu
+case "$1" in
+  */.lua-sdk-install.*)
+    if [ "$*" = "$1 -depth -delete" ]; then
+      printf '%s\n' "$1" >"$LQL_TEST_CLEANUP_MARKER"
+      exit 93
+    fi
+    ;;
+esac
+exec "$LQL_TEST_REAL_FIND" "$@"
+FIND
+chmod +x "$work/deny-cleanup/find"
+real_find=$(command -v find)
+if PATH="$work/deny-cleanup:$PATH" LQL_TEST_REAL_FIND="$real_find" LQL_TEST_CLEANUP_MARKER="$work/cleanup-marker" \
+  sh scripts/install_lua_sdk.sh "$root/build/release" "$readonly_sdk" >"$work/cleanup.log" 2>&1; then
+  fail 'refresh reported success after staging cleanup failed'
+fi
+grep -Fq 'failed to remove staging workspace' "$work/cleanup.log" ||
+  { cat "$work/cleanup.log"; fail 'missing staging cleanup diagnostic'; }
+[[ -d $(cat "$work/cleanup-marker")/previous ]] || fail 'cleanup fixture did not reach retirement'
+diff -qr "$root/build/lua-sdk" "$readonly_sdk" || fail 'cleanup failure changed the published SDK'
 
 cancelled_sdk=$work/cancelled-sdk
 cp -a "$root/build/lua-sdk" "$cancelled_sdk"
