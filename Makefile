@@ -282,8 +282,14 @@ package:
 package-clql: package
 	@LQL_BINARY_PACKAGE_DIR="$(LQL_BINARY_PACKAGE_DIR)" sh scripts/package.sh x86_64-linux-gnu binary cli
 
-package-source:
+# Check every requested verification workspace before running the shared producer.
+package-source: | $(if $(filter package-source-smoke,$(MAKECMDGOALS)),source-smoke-inputs) \
+                  $(if $(filter source-manifest-exactness,$(MAKECMDGOALS)),source-manifest-inputs)
 	@LQL_PACKAGE_CHECKSUM_MODE=reset LQL_DIST_DIR="$(LQL_SOURCE_REHEARSAL_DIR)" sh scripts/stage_release_sources.sh
+
+.PHONY: source-smoke-inputs
+source-smoke-inputs:
+	@LQL_PACKAGE_CHECKSUM_MODE=reset LQL_DIST_DIR="$(LQL_SOURCE_REHEARSAL_DIR)" sh scripts/stage_release_sources.sh --check-inputs
 
 package-source-smoke: package-source
 	@LQL_DIST_DIR="$(LQL_SOURCE_REHEARSAL_DIR)" sh scripts/package-verify.sh source
@@ -292,7 +298,7 @@ package-source-smoke: package-source
 source-manifest-inputs:
 	@LQL_DIST_DIR="$(LQL_SOURCE_REHEARSAL_DIR)" sh scripts/check_source_manifest_exactness.sh --check-inputs
 
-source-manifest-exactness: source-manifest-inputs package-source
+source-manifest-exactness: package-source
 	@LQL_DIST_DIR="$(LQL_SOURCE_REHEARSAL_DIR)" sh scripts/check_source_manifest_exactness.sh
 
 package-checksums:

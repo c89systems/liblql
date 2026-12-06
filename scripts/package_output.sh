@@ -181,19 +181,22 @@ lql_check_matrix_output() (
 )
 
 lql_source_package_output() {
+  check_only=0
+  source_scope=$3
   case "$3" in
+    --check-inputs) check_only=1; source_scope=release ;;
     release|selected) ;;
     *) printf 'package: unsupported source package scope: %s\n' "$3" >&2; return 1 ;;
   esac
-  if [ "$3" = selected ] && [ "$checksum_mode" != append ]; then
+  if [ "$source_scope" = selected ] && [ "$checksum_mode" != append ]; then
     printf '%s\n' 'selected rehearsal: stage the matrix before appending source artifacts' >&2
     return 1
   fi
   if [ "$checksum_mode" != append ]; then
     LQL_DIST_DIR=${LQL_DIST_DIR:-$1}
   fi
-  lql_package_output "$3" || return 1
-  if [ "$3" = selected ] && [ -z "$rehearsal_manifest" ]; then
+  lql_package_output "$source_scope" || return 1
+  if [ "$source_scope" = selected ] && [ -z "$rehearsal_manifest" ]; then
     printf '%s\n' 'selected rehearsal: stage the matrix before appending source artifacts' >&2
     return 1
   fi
@@ -247,6 +250,12 @@ lql_check_package_workspace() (
   fi
 )
 
+lql_check_package_verification_workspace() (
+  verify_dir=${LQL_PACKAGE_VERIFY_DIR:-build/package-verify}
+  lql_check_package_scratch "$verify_dir" || exit 1
+  lql_check_package_workspace "$verify_dir"
+)
+
 lql_reset_package_workspace() {
   lql_check_package_workspace "$1" || return 1
   sh "$root/scripts/remove_path.sh" "$1"
@@ -286,7 +295,9 @@ lql_check_rehearsal_inventory() {
     esac
     if ! awk -v allowed="$allowed" '
       BEGIN { n = split(allowed, names, "\n"); for (i = 1; i <= n; i++) owned[names[i]] = 1 }
-      !($2 in owned) || seen[$2]++ { exit 1 }
+      length($1) != 64 || $1 !~ /^[[:xdigit:]]+$/ || $0 != $1 "  " $2 ||
+        !($2 in owned) || seen[$2]++ { exit 1 }
+      END { if (NR == 0) exit 1 }
     ' "$rehearsal_manifest"; then
       printf '%s rehearsal: invalid inventory in %s\n' "$rehearsal_kind" "$rehearsal_manifest" >&2
       return 1

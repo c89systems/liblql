@@ -7,20 +7,12 @@ cd "$root"
 project=liblql
 . scripts/package_output.sh
 checksum_mode=${LQL_PACKAGE_CHECKSUM_MODE:-reset}
-scope=${1:-release}
-check_only=0
-if [ "$scope" = --check-inputs ]; then
-  scope=release
-  check_only=1
-fi
-lql_source_package_output "$lql_lua_rehearsal" lua "$scope"
+lql_source_package_output "$lql_lua_rehearsal" lua "${1:-release}"
 build_dir=$lql_lua_stage
 version_build=$lql_lua_version_stage
 lql_check_package_scratch "$build_dir" "$version_build"
 if [ "$check_only" = 1 ]; then
-  verify_dir=${LQL_PACKAGE_VERIFY_DIR:-build/package-verify}
-  lql_check_package_scratch "$verify_dir"
-  lql_check_package_workspace "$verify_dir"
+  lql_check_package_verification_workspace
   exit 0
 fi
 version_header=$version_build/generated/include/lql/version.h

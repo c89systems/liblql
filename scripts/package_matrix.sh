@@ -19,10 +19,9 @@ lql_check_matrix_output
 # Resolve output and validate the staging inputs before starting any producer.
 export LQL_DIST_DIR="$release_dir"
 lql_check_package_workspace "$package_stage"
-verify_dir=${LQL_PACKAGE_VERIFY_DIR:-build/package-verify}
 lql_check_package_scratch "$lql_source_stage" "$lql_source_version_stage" \
-  "$lql_lua_stage" "$lql_lua_version_stage" "$verify_dir"
-lql_check_package_workspace "$verify_dir"
+  "$lql_lua_stage" "$lql_lua_version_stage"
+lql_check_package_verification_workspace
 linux_targets=$lql_linux_release_targets
 targets=${LQL_RELEASE_TARGETS:-$linux_targets}
 darwin=$lql_darwin_release_target

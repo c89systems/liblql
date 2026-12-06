@@ -197,7 +197,7 @@ cmp "$work/blocked-binary-checksums" "$binary_output/liblql-0.4.1-BINARY-SHA256"
 grep -Fxq 'locally maintained' "$binary_output/verify" || fail 'binary rehearsal replaced the blocking file'
 cp "$root/scripts/check_owned_path.sh" "$checkout/scripts/"
 cp "$root/scripts/"{build_lua_rock.sh,package_matrix.sh,package_source.sh,package_lua.sh} "$checkout/scripts/"
-cp "$root/scripts/check_source_manifest_exactness.sh" "$checkout/scripts/"
+cp "$root/scripts/"{check_source_manifest_exactness.sh,stage_release_sources.sh} "$checkout/scripts/"
 cp "$work/step" "$checkout/scripts/cross_build.sh"
 printf '#!/bin/sh\nprintf "%%s\\n" 0.4.1\n' >"$checkout/scripts/print_release_version.sh"
 cat >>"$checkout/scripts/package_output.sh" <<'RUNNER'
@@ -254,7 +254,10 @@ RUNNER
   grep -Fx 'release manifest' "$release_manifest" >/dev/null
   rm "$release_manifest"
   if lql_package_output binary; then fail 'accepted artifact without manifest ownership'; fi
-  printf 'digest  %s\n' "$sdk" >"$dist_dir/liblql-0.4.1-BINARY-SHA256"
+  printf 'invalid  %s\n' "$sdk" >"$dist_dir/liblql-0.4.1-BINARY-SHA256"
+  if lql_package_output binary; then fail 'malformed checksum record authorizes rehearsal cleanup'; fi
+  grep -Fxq 'release artifact' "$dist_dir/$sdk" || fail 'malformed inventory removed its existing archive'
+  (cd "$dist_dir" && sha256sum "$sdk" >liblql-0.4.1-BINARY-SHA256)
   printf 'unrelated output\n' >"$dist_dir/keep"
   lql_package_output binary
   lql_reset_rehearsal_inventory
@@ -311,7 +314,7 @@ RUNNER
   if sh scripts/package_verify.sh binary >"$work/overlap.log" 2>&1; then
     fail 'verified a binary manifest with a malformed checksum record'
   fi
-  grep -Fq 'improperly formatted' "$work/overlap.log" || fail 'missing malformed checksum diagnostic'
+  grep -Fq 'invalid inventory' "$work/overlap.log" || fail 'missing malformed checksum diagnostic'
   rm "$dist_dir/$cli"
   cp "$work/original-checksums" "$checksums"
   printf 'release artifact\n' >"dist/$sdk"
@@ -393,13 +396,24 @@ RUNNER
   ln -s package-source-rehearsal build/source-extraction-alias
   for work_path in "$source_output" build/source-extraction-alias; do
     : >"$TRACE"
-    if make --no-print-directory source-manifest-exactness LQL_SOURCE_REHEARSAL_DIR="$source_output" \
-      LQL_SOURCE_MANIFEST_EXACTNESS_DIR="$work_path" >"$work/overlap.log" 2>&1; then
-      fail 'source archive verification accepted overlapping extraction paths'
+    for operation in package-source-smoke source-manifest-exactness; do
+      if make --no-print-directory -k "$operation" LQL_SOURCE_REHEARSAL_DIR="$source_output" \
+        LQL_SOURCE_MANIFEST_EXACTNESS_DIR="$work_path" LQL_PACKAGE_VERIFY_DIR="$work_path" \
+        >"$work/overlap.log" 2>&1; then
+        fail "$operation accepted overlapping extraction paths"
+      fi
+      grep -Eq 'scratch overlaps package output|symlinked workspace' "$work/overlap.log" ||
+        fail "missing $operation workspace diagnostic"
+      [[ ! -s "$TRACE" ]] || fail "$operation staged packages before validating extraction paths"
+    done
+    if make --no-print-directory -k package-source-smoke source-manifest-exactness \
+      LQL_SOURCE_REHEARSAL_DIR="$source_output" LQL_SOURCE_MANIFEST_EXACTNESS_DIR="$work_path" \
+      >"$work/overlap.log" 2>&1; then
+      fail 'combined source checks accepted an overlapping extraction path'
     fi
     grep -Eq 'scratch overlaps package output|symlinked workspace' "$work/overlap.log" ||
-      fail 'missing source archive verification workspace diagnostic'
-    [[ ! -s "$TRACE" ]] || fail 'source archive verification staged packages before validating extraction paths'
+      fail 'missing combined source checks workspace diagnostic'
+    [[ ! -s "$TRACE" ]] || fail 'combined source checks staged packages before validating extraction paths'
     (cd "$source_output" && sha256sum -c liblql-0.4.1-CHECKSUMS) >/dev/null
   done
   for output in build/package-source build/package-source-version build/package-lua \

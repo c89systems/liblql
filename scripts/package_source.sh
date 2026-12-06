@@ -11,6 +11,10 @@ lql_source_package_output "$lql_source_rehearsal" source "${1:-release}"
 build_dir=$lql_source_stage
 version_build=$lql_source_version_stage
 lql_check_package_scratch "$build_dir" "$version_build"
+if [ "$check_only" = 1 ]; then
+  lql_check_package_verification_workspace
+  exit 0
+fi
 version_header=$version_build/generated/include/lql/version.h
 
 lql_reset_package_workspace "$version_build"
