@@ -323,10 +323,9 @@ release-matrix: release-matrix-inputs build-debug-lua
 # The matrix supplies binary artifact proof and source reconstruction supplies
 # the native Release suite. The version contract runs before this proof graph.
 release-pipeline:
-	@$(MAKE) --no-keep-going release-proof
-
-prerelease:
 	@$(MAKE) --no-keep-going full-release-targets release-matrix-inputs lifecycle-version-contract release-proof
+
+prerelease: release-pipeline
 
 .PHONY: release-proof
 release-proof: full-release-targets release-matrix-inputs $(filter-out package-verify lifecycle-version-contract test-release,$(LQL_STANDARD_GATES)) direct-parity-matrix release-matrix
@@ -345,7 +344,7 @@ release:
 	@$(MAKE) release-matrix-inputs LQL_DIST_DIR=dist
 	@$(MAKE) lifecycle-version-contract
 	@$(MAKE) clean
-	@$(MAKE) release-pipeline LQL_DIST_DIR=dist
+	@$(MAKE) --no-keep-going release-proof LQL_DIST_DIR=dist
 
 print-release-version:
 	@sh scripts/release_version.sh

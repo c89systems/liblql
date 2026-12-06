@@ -59,13 +59,15 @@ grep -Fx 'signature preflight has temporary storage' "$work/release.log" >/dev/n
 gates='ctest-contract test test-release musl-stack-check development-runtime-check valgrind sdk-parity-gate direct-perf-gate package-verify'
 sed -i "s/^override LQL_STANDARD_GATES := .*/override LQL_STANDARD_GATES := $gates/" "$checkout/Makefile"
 run_graph() {
+  local operation=$1
+  shift
   : >"$TRACE"
-  make --no-print-directory "$@" -C "$checkout" prerelease TEST_ALL_GATES=test-release \
+  make --no-print-directory "$@" -C "$checkout" "$operation" TEST_ALL_GATES=test-release \
     >"$work/make.log" 2>&1
 }
 count() { awk -v step="$1" '$1 == step { n++ } END { print n+0 }' "$TRACE"; }
 once() { [[ $(count "$1") == 1 ]] || fail "$1 did not run exactly once"; }
-run_graph || { cat "$work/make.log"; fail 'prerelease graph failed'; }
+run_graph prerelease || { cat "$work/make.log"; fail 'prerelease graph failed'; }
 for step in build.sh check_development_runtime.sh check_valgrind.sh \
   check_lifecycle_version_contract.sh \
   check_direct_parity_smoke.sh check_direct_perf_gate.sh \
@@ -91,9 +93,12 @@ for step in check_lifecycle_version_contract.sh check_direct_parity_smoke.sh che
   (( current > previous )) || fail 'release proof stages ran out of order'
   previous=$current
 done
-for step in check_direct_parity_smoke.sh check_direct_parity_matrix.sh; do
+run_graph release-pipeline || { cat "$work/make.log"; fail 'standalone release pipeline failed'; }
+once check_lifecycle_version_contract.sh
+once run_linux_release_matrix.sh
+for step in check_lifecycle_version_contract.sh check_direct_parity_smoke.sh check_direct_parity_matrix.sh; do
   export FAIL_STEP=$step
-  if run_graph -k; then fail "accepted failed gate $step"; fi
+  if run_graph release-pipeline -k; then fail "accepted failed gate $step"; fi
   once "$step"
   [[ $(count run_linux_release_matrix.sh) == 0 ]] || fail 'packaged after a failed gate'
 done
@@ -110,10 +115,12 @@ unlink build/final-release-link
 CLEAN
 chmod +x "$checkout/scripts/clean.sh"
 ln -s ../dist "$checkout/build/final-release-link"
+: >"$TRACE"
 FIXTURE_FINAL_RELEASE=1 make --no-print-directory -C "$checkout" release \
   LQL_DIST_DIR=build/final-release-link >"$work/release.log" 2>&1 || {
   cat "$work/release.log"; fail 'release lost its destination after cleanup';
 }
+once check_lifecycle_version_contract.sh
 for operation in prerelease release-pipeline; do
   : >"$TRACE"
   if make --no-print-directory -k -C "$checkout" "$operation" LQL_DIST_DIR=build/selected \
