@@ -19,9 +19,7 @@ for selected in alternate-one alternate-two default; do
     sdk=$work/$selected
     sdk_override=$sdk
     checkout=$root
-    config=$sdk/lib/cmake/liblql/liblqlConfig.cmake
-    mkdir -p "$(dirname -- "$config")"
-    ln -s "$root/build/release/liblqlConfig.cmake" "$config"
+    mkdir "$sdk"
   fi
   config=$sdk/lib/cmake/liblql/liblqlConfig.cmake
   (
@@ -100,8 +98,8 @@ cmake -S "$root" -B "$work/multiarch-build" -G Ninja \
   -DBUILD_TESTING=OFF -DLQL_BUILD_BINARY=OFF -DLQL_BUILD_STATIC=ON -DLQL_BUILD_DIRECT_PROBE=OFF \
   >"$work/multiarch.log" 2>&1 &&
 cmake --build "$work/multiarch-build" >>"$work/multiarch.log" 2>&1 &&
-CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install "$work/multiarch-build" \
-  --prefix "$work/multiarch-sdk" >>"$work/multiarch.log" 2>&1 || {
+sh scripts/install_lua_sdk.sh "$work/multiarch-build" "$work/multiarch-sdk" \
+  >>"$work/multiarch.log" 2>&1 || {
   cat "$work/multiarch.log"; fail 'multiarch SDK installation failed';
 }
 multiarch_sdk=$work/multiarch-sdk
@@ -251,7 +249,7 @@ LQL_LUAROCKS_TREE="$work/rock" LQL_LUA_RUNNER="$work/check-stack-env" \
 
 # A shared-only refresh must retire an earlier SDK's static exports and bytes.
 exports=$multiarch_sdk/$multiarch/cmake/liblql
-cp "$exports/liblqlTargets-release.cmake" "$exports/liblqlTargets-debug.cmake"
+grep -Fq 'liblql::lql_static' "$exports/liblqlTargets.cmake" || fail 'missing initial static export'
 touch "$multiarch_sdk/unrelated"
 if sh scripts/install_lua_sdk.sh "$work/multiarch-build" "$multiarch_sdk" \
   >"$work/refresh.log" 2>&1; then
@@ -260,7 +258,7 @@ fi
 grep -Fq 'unexpected entry in installation prefix' "$work/refresh.log" || {
   cat "$work/refresh.log"; fail 'refresh failed before validating payload ownership';
 }
-[[ -f "$multiarch_sdk/unrelated" && -f "$exports/liblqlTargets-debug.cmake" ]] ||
+[[ -f "$multiarch_sdk/unrelated" && -f "$multiarch_sdk/$multiarch/liblql.a" ]] ||
   fail 'a rejected SDK refresh changed the prefix'
 sh scripts/remove_path.sh "$multiarch_sdk/unrelated"
 cmake -S "$root" -B "$work/multiarch-build" -DLQL_BUILD_STATIC=OFF \
@@ -270,7 +268,8 @@ sh scripts/install_lua_sdk.sh "$work/multiarch-build" "$multiarch_sdk" \
   >>"$work/refresh.log" 2>&1 &&
 cmake -S "$root" -B "$work/runner" -DLQL_LUA_SDK_PREFIX="$multiarch_sdk" \
   >>"$work/refresh.log" 2>&1 || { cat "$work/refresh.log"; fail 'shared-only SDK refresh failed'; }
-[[ ! -e "$exports/liblqlTargets-debug.cmake" && ! -e "$multiarch_sdk/$multiarch/liblql.a" ]] ||
+[[ ! -e "$multiarch_sdk/$multiarch/liblql.a" ]] &&
+  ! grep -Fq 'liblql::lql_static' "$exports/liblqlTargets.cmake" ||
   fail 'shared-only refresh retained static payloads'
 
 real_cmake=$(command -v cmake)
@@ -315,25 +314,27 @@ sh scripts/install_lua_sdk.sh "$work/multiarch-build" "$work/dot-sdk" \
   >>"$work/dot-sdk.log" 2>&1 || { cat "$work/dot-sdk.log"; fail 'dot-libdir SDK refresh failed'; }
 [[ -f "$work/dot-sdk/liblql.so.0" ]] || fail 'dot-libdir SDK refresh lost the shared library'
 
-# Predating the inventory does not make additions to a prefix SDK-owned.
+# Familiar SDK filenames do not grant ownership of an untracked prefix.
 legacy_sdk=$work/legacy-sdk
 cp -a "$root/build/lua-sdk" "$legacy_sdk"
 sh scripts/remove_path.sh "$legacy_sdk/.liblql-sdk-files"
-for extra in include/lql/local-extension.h lib/liblql.so.0.backup \
-  lib/cmake/liblql/liblqlTargets-local.cmake share/doc/liblql/local.md; do
-  printf 'locally maintained\n' >"$legacy_sdk/$extra"
-  if sh scripts/install_lua_sdk.sh "$root/build/release" "$legacy_sdk" \
-    >"$work/legacy-sdk.log" 2>&1; then
-    fail "accepted unowned legacy SDK content: $extra"
+saved_sdk=$work/saved-sdk
+mkdir -p "$saved_sdk/lib64"
+printf 'locally maintained\n' >"$saved_sdk/lib64/liblql.a"
+for unmanaged in "$legacy_sdk" "$saved_sdk"; do
+  cp -a "$unmanaged" "$work/before-refresh"
+  if PATH="$work/no-install:$PATH" LQL_TEST_CMAKE="$real_cmake" \
+    sh scripts/install_lua_sdk.sh "$root/build/release" "$unmanaged" \
+    >"$work/unmanaged-sdk.log" 2>&1; then
+    fail 'accepted a nonempty prefix without an inventory'
   fi
-  grep -Fq 'unexpected entry in installation prefix' "$work/legacy-sdk.log" || {
-    cat "$work/legacy-sdk.log"; fail "missing legacy ownership diagnostic for $extra";
+  grep -Fq 'Restage into an empty prefix' "$work/unmanaged-sdk.log" &&
+    ! grep -Fq 'unexpected install invocation' "$work/unmanaged-sdk.log" || {
+    cat "$work/unmanaged-sdk.log"; fail 'missing unmanaged prefix diagnostic';
   }
-  grep -Fxq 'locally maintained' "$legacy_sdk/$extra" || fail "changed unowned SDK content: $extra"
-  sh scripts/remove_path.sh "$legacy_sdk/$extra"
+  diff -qr "$work/before-refresh" "$unmanaged" || fail 'refresh changed an unmanaged prefix'
+  sh scripts/remove_path.sh "$work/before-refresh"
 done
-sh scripts/install_lua_sdk.sh "$root/build/release" "$legacy_sdk" \
-  >"$work/legacy-sdk.log" 2>&1 || { cat "$work/legacy-sdk.log"; fail 'refresh of a legacy SDK failed'; }
 
 printf 'locally maintained\n' >"$work/replacement"
 for inventory in typed path-only; do

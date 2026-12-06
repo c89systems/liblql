@@ -307,8 +307,9 @@ Config mode evaluates the package files and their symlink targets during
 before using the imported SDK. Checking metadata before evaluation would require
 separate inspection or isolated configuration.
 Native Lua and install smoke checks share one prepared SDK. Managed SDK
-refreshes require prefix-relative installation directories and reject prefixes
-that contain unrelated files.
+refreshes require prefix-relative installation directories and an ownership
+inventory in any nonempty destination. Use an empty prefix to create a new
+managed SDK.
 `make lua-rock` uses the local SDK by default and reuses a runner that
 loads the selected SDK library. For another installation it prepares its own runner.
 An explicitly supplied `LQL_LUA_RUNNER` must match the selected SDK.
