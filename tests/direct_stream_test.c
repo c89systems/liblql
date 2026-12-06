@@ -1597,12 +1597,18 @@ static int run_conjunction_selection(lql *ctx) {
   static const char input[] =
       "{\"status\":\"open\",\"region\":\"us-west\"}\n"
       "{\"status\":\"open\",\"region\":\"eu-north\"}\n"
-      "{\"status\":\"closed\",\"region\":\"us-west\"}\n";
+      "{\"status\":\"closed\",\"region\":\"us-west\"}\n"
+      "{\"extra\":[{\"status\":\"open\"}],\"region\":\"us-west\"}\n"
+      "{\"region\":\"us-west\",\"extra\":[1,{\"n\":true}],"
+      "\"st\\u0061tus\":\"open\"}\n"
+      "null\n";
+  static const size_t chunk_sizes[] = {5u, sizeof(input)};
   lql_selector *selector;
   lql_stream_request request;
   lql_stream_result result;
   lql_error error;
   test_reader reader;
+  size_t i;
 
   selector = NULL;
   lql_error_init(&error);
@@ -1610,18 +1616,20 @@ static int run_conjunction_selection(lql *ctx) {
                           &selector, &error) != LQL_STATUS_OK) {
     return 1;
   }
-  memset(&reader, 0, sizeof(reader));
-  reader.data = (const unsigned char *)input;
-  reader.len = sizeof(input) - 1u;
-  reader.chunk_size = 5u;
   memset(&request, 0, sizeof(request));
   request.reader = test_read;
   request.reader_user = &reader;
   request.selector = selector;
-  if (lql_stream_apply(ctx, &request, &result, &error) != LQL_STATUS_OK ||
-      result.records_seen != 3u || result.records_matched != 1u) {
-    ctx->selector_destroy(ctx, selector);
-    return 1;
+  for (i = 0u; i < sizeof(chunk_sizes) / sizeof(chunk_sizes[0]); ++i) {
+    memset(&reader, 0, sizeof(reader));
+    reader.data = (const unsigned char *)input;
+    reader.len = sizeof(input) - 1u;
+    reader.chunk_size = chunk_sizes[i];
+    if (lql_stream_apply(ctx, &request, &result, &error) != LQL_STATUS_OK ||
+        result.records_seen != 6u || result.records_matched != 2u) {
+      ctx->selector_destroy(ctx, selector);
+      return 1;
+    }
   }
   ctx->selector_destroy(ctx, selector);
   return 0;
