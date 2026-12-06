@@ -91,6 +91,54 @@ for source in cmake environment; do
   grep -Fx "liblql_DIR:PATH=$sdk/lib/cmake/liblql" "$work/runner/CMakeCache.txt" >/dev/null
 done
 
+split_sdk=$work/split-sdk
+cp -a "$root/build/lua-sdk" "$split_sdk"
+mkdir -p "$split_sdk/first/lql"
+sdk_config=$split_sdk/lib/cmake/liblql/liblqlConfig.cmake
+cat >>"$sdk_config" <<'INCLUDES'
+set_property(TARGET liblql::lql_shared PROPERTY INTERFACE_INCLUDE_DIRECTORIES
+  "${PACKAGE_PREFIX_DIR}/first;${PACKAGE_PREFIX_DIR}/include")
+INCLUDES
+printf '#define LQL_VERSION "9.9.9"\n' >"$split_sdk/first/lql/version.h"
+configure_sdk_route() {
+  local route=$1 prefix=$2 explicit_prefix= cache_prefix= env_prefix=
+  shift 2
+  case "$route" in
+    explicit) explicit_prefix=$prefix ;;
+    cmake) cache_prefix=$prefix ;;
+    environment) env_prefix=$prefix ;;
+  esac
+  CMAKE_PREFIX_PATH="$env_prefix" cmake -S "$root" -B "$work/runner" \
+    -DLQL_LUA_SDK_PREFIX="$explicit_prefix" -DCMAKE_PREFIX_PATH="$cache_prefix" "$@"
+}
+for route in explicit cmake environment; do
+  if configure_sdk_route "$route" "$split_sdk" -Uliblql_DIR >"$work/split.log" 2>&1; then
+    fail "$route discovery accepted a stale first version header"
+  fi
+  grep -Fq 'version metadata does not match the public header' "$work/split.log" &&
+    grep -Fq "$split_sdk/first/lql/version.h" "$work/split.log" ||
+    { cat "$work/split.log"; fail "missing $route shadowed version diagnostic"; }
+
+  configure_sdk_route "$route" "$root/build/lua-sdk" >"$work/split.log" 2>&1 ||
+    { cat "$work/split.log"; fail "$route discovery kept the rejected SDK after changing the prefix"; }
+  grep -Fxq "liblql_DIR:PATH=$root/build/lua-sdk/lib/cmake/liblql" "$work/runner/CMakeCache.txt" ||
+    fail "$route discovery did not select the replacement SDK"
+done
+
+mv "$split_sdk/include/lql/version.h" "$split_sdk/first/lql/version.h"
+configure_sdk_route explicit "$split_sdk" >"$work/split.log" 2>&1 &&
+cmake --build "$work/runner" --target lql_lua_runner lql_lua_core >>"$work/split.log" 2>&1 ||
+  { cat "$work/split.log"; fail 'SDK with public headers in separate include directories failed'; }
+
+mv "$split_sdk/first/lql/version.h" "$split_sdk/include/lql/version.h"
+printf '#define LQL_VERSION "9.9.9"\n#error selected a shadowed system header\n' >"$split_sdk/first/lql/version.h"
+cat >>"$sdk_config" <<'INCLUDES'
+set_property(TARGET liblql::lql_shared PROPERTY INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${PACKAGE_PREFIX_DIR}/first")
+INCLUDES
+configure_sdk_route explicit "$split_sdk" >"$work/split.log" 2>&1 &&
+cmake --build "$work/runner" --target lql_lua_runner lql_lua_core >>"$work/split.log" 2>&1 ||
+  { cat "$work/split.log"; fail 'system include directory shadowed the normal SDK headers'; }
+
 multiarch=lib/x86_64-linux-gnu
 cmake -S "$root" -B "$work/multiarch-build" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$root/cmake/cpkt-toolchain.cmake" -DLQL_TARGET_ID=x86_64-linux-gnu \
