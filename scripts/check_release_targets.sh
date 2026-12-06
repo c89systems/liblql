@@ -12,7 +12,7 @@ require_line() {
   fi
 }
 
-require_line '^prerelease: full-release-targets lifecycle-version-contract release-pipeline$' \
+require_line '^prerelease: full-release-targets release-matrix-inputs lifecycle-version-contract release-pipeline$' \
   'prerelease must share release-pipeline'
 require_line '^lifecycle-version-contract:$' \
   'lifecycle-version-contract target is missing'

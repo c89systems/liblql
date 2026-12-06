@@ -2,11 +2,32 @@
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+case "${1:-}" in
+  '') check_only=0 ;;
+  --check-inputs) check_only=1 ;;
+  *) printf 'lua-rock: unknown option: %s\n' "$1" >&2; exit 1 ;;
+esac
 sdk_prefix=${LQL_LUA_SDK_PREFIX:-$root/build/lua-sdk}
 tree=${LQL_LUAROCKS_TREE:-$root/build/luarocks}
-sh "$root/scripts/check_owned_path.sh" "$sdk_prefix" "$tree"
 rockspec_dir=$root/build/luarocks-rockspec
 source_dir=$root/build/luarocks-src
+sh "$root/scripts/check_owned_path.sh" "$sdk_prefix" "$tree" "$rockspec_dir" "$source_dir"
+. "$root/scripts/package_output.sh"
+physical_sdk=$(realpath -m -- "$sdk_prefix")
+physical_tree=$(realpath -m -- "$tree")
+if lql_paths_overlap "$physical_sdk" "$physical_tree"; then
+  printf 'lua-rock: SDK prefix and LuaRocks tree overlap: %s and %s\n' "$sdk_prefix" "$tree" >&2
+  exit 1
+fi
+for scratch in "$rockspec_dir" "$source_dir"; do
+  physical_scratch=$(realpath -m -- "$scratch")
+  if lql_paths_overlap "$physical_sdk" "$physical_scratch" ||
+     lql_paths_overlap "$physical_tree" "$physical_scratch"; then
+    printf 'lua-rock: staging directory overlaps the SDK prefix or LuaRocks tree: %s\n' "$scratch" >&2
+    exit 1
+  fi
+done
+[ "$check_only" != 1 ] || exit 0
 version_header=$root/build/release/generated/include/lql/version.h
 lua_include_dir=${LQL_LUA_ROCK_LUA_INCDIR:-$root/build/debug-lua/lua-5.5.1/src}
 lua_libflag=${LQL_LUA_ROCK_LIBFLAG:--shared -Wl,--disable-new-dtags}
@@ -51,7 +72,6 @@ fi
 
 # Make prepares the default SDK once. Refresh a caller-selected SDK before
 # clearing the existing rock installation.
-physical_sdk=$(realpath -m -- "$sdk_prefix")
 if [ "$physical_sdk" != "$root/build/lua-sdk" ]; then
   sh "$root/scripts/install_lua_sdk.sh" "$root/build/release" "$sdk_prefix"
 fi

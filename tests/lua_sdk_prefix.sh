@@ -61,6 +61,19 @@ grep -Fq 'unexpected entry in installation prefix' "$work/rejected-rock.log" || 
 cmp "$work/rock-before" "$work/rock-after" || fail 'SDK rejection changed the installed rock'
 sh scripts/remove_path.sh "$work/alternate-one/unrelated"
 
+ln -s rock "$work/rock-alias"
+for overlapping_sdk in "$work/rock/sdk" "$work/rock-alias/sdk" "$work/rock"; do
+  if LQL_LUA_SDK_PREFIX="$overlapping_sdk" LQL_LUAROCKS_TREE="$work/rock" \
+    sh scripts/build_lua_rock.sh >"$work/overlapping-rock.log" 2>&1; then
+    fail 'rock refresh accepted overlapping SDK and LuaRocks prefixes'
+  fi
+  grep -Fq 'SDK prefix and LuaRocks tree overlap' "$work/overlapping-rock.log" || {
+    cat "$work/overlapping-rock.log"; fail 'missing overlapping LuaRocks prefix diagnostic';
+  }
+done
+(cd "$work/rock" && find . -type f -print0 | sort -z | xargs -0 sha256sum) >"$work/rock-after"
+cmp "$work/rock-before" "$work/rock-after" || fail 'overlap rejection changed the installed rock'
+
 for source in cmake environment; do
   prefix_args=(-DCMAKE_PREFIX_PATH=)
   prefix_env=

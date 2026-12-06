@@ -17,7 +17,7 @@ fi
 lql_package_output "$scope"
 # Resolve output and validate the staging inputs before starting any producer.
 export LQL_DIST_DIR="$release_dir"
-sh scripts/check_owned_path.sh --no-symlinks "$package_stage"
+lql_check_package_workspace "$package_stage"
 verify_dir=${LQL_PACKAGE_VERIFY_DIR:-build/package-verify}
 lql_check_package_scratch "$lql_source_stage" "$lql_source_version_stage" \
   "$lql_lua_stage" "$lql_lua_version_stage" "$verify_dir"

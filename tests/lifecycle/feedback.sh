@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Exercise the real Make graph with cheap stand-ins for tools and costly gates.
 set -euo pipefail
+# The synthetic checkout supplies its own command-line overrides.
+unset MAKEFLAGS MAKEOVERRIDES MFLAGS
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
 work=$(mktemp -d "$root/build/tmp/feedback.XXXXXXXX")
 trap 'sh "$root/scripts/remove_path.sh" "$work"' EXIT
@@ -166,12 +168,19 @@ for paths in 'dist dist' 'dist build/release-link' 'dist build/package/rehearsal
   [[ $(count package.sh) == 0 ]] || fail 'staged packages before rejecting overlap'
 done
 cp "$root/scripts/check_owned_path.sh" "$checkout/scripts/"
-cp "$root/scripts/"{package_matrix.sh,package_source.sh,package_lua.sh} "$checkout/scripts/"
+cp "$root/scripts/"{build_lua_rock.sh,package_matrix.sh,package_source.sh,package_lua.sh} "$checkout/scripts/"
 (
   cd "$checkout"
   root=$checkout
   unset LQL_PACKAGE_VERIFY_DIR LQL_SOURCE_PACKAGE_BUILD_DIR LQL_LUA_PACKAGE_BUILD_DIR
   export LQL_DIST_DIR=dist LQL_BINARY_PACKAGE_DIR=build/rehearsal
+  : >"$TRACE"
+  if make --no-print-directory lua-rock LQL_LUA_SDK_PREFIX=build/luarocks/sdk \
+    LQL_LUAROCKS_TREE=build/luarocks >"$work/overlap.log" 2>&1; then
+    fail 'Lua rock target accepted overlapping installation paths'
+  fi
+  grep -Fq 'SDK prefix and LuaRocks tree overlap' "$work/overlap.log" || fail 'missing Lua rock preflight diagnostic'
+  [[ ! -s "$TRACE" && ! -e build/luarocks ]] || fail 'Lua rock target started prerequisites before preflight'
   . scripts/package_output.sh
   lql_package_output binary
   release_manifest=$dist_dir/liblql-0.4.1-CHECKSUMS
@@ -249,6 +258,16 @@ cp "$root/scripts/"{package_matrix.sh,package_source.sh,package_lua.sh} "$checko
     grep -Eq 'unknown target|repeated target' "$work/overlap.log" || fail 'missing target diagnostic'
     [[ ! -e build/selected ]] || fail 'matrix created outputs before rejecting its targets'
   done
+  for operation in release-matrix cross-build; do
+    : >"$TRACE"
+    if make --no-print-directory "$operation" LQL_RELEASE_TARGETS=x86_64-linux-gnu \
+      LQL_DIST_DIR=dist >"$work/overlap.log" 2>&1; then
+      fail "$operation used dist for a selected matrix"
+    fi
+    grep -Fq 'selected targets need a dedicated LQL_DIST_DIR' "$work/overlap.log" ||
+      fail "missing $operation output diagnostic"
+    [[ ! -s "$TRACE" ]] || fail "$operation started prerequisites before rejecting its output"
+  done
   LQL_DIST_DIR=build/selected LQL_RELEASE_TARGETS=x86_64-linux-gnu \
     sh scripts/package_matrix.sh --check-inputs
   [[ ! -e build/selected ]] || fail 'matrix input check created outputs'
@@ -269,6 +288,19 @@ cp "$root/scripts/"{package_matrix.sh,package_source.sh,package_lua.sh} "$checko
     fi
     grep -Fq 'scratch overlaps package output' "$work/overlap.log" || fail 'missing matrix override diagnostic'
   done
+  printf 'preserve this file\n' >build/blocked-workspace
+  for operation in release-matrix cross-build release-pipeline prerelease; do
+    for path in build/blocked-workspace build/blocked-workspace/subdir; do
+      : >"$TRACE"
+      if make --no-print-directory "$operation" LQL_RELEASE_TARGETS= LQL_DIST_DIR=build/selected \
+        LQL_PACKAGE_VERIFY_DIR="$path" >"$work/overlap.log" 2>&1; then
+        fail "$operation accepted a verification path blocked by a file"
+      fi
+      grep -Fq 'expected a directory' "$work/overlap.log" || fail 'missing blocked workspace diagnostic'
+      [[ ! -s "$TRACE" && ! -e build/selected ]] || fail "$operation started before validating verification path"
+    done
+  done
+  grep -Fxq 'preserve this file' build/blocked-workspace || fail 'matrix replaced the blocking file'
   for product in SOURCE LUA; do
     if env LQL_DIST_DIR=build/selected "LQL_${product}_PACKAGE_BUILD_DIR=build/selected" \
       sh "scripts/package_${product,,}.sh" >"$work/overlap.log" 2>&1; then

@@ -67,7 +67,8 @@ lql_package_output() {
       ;;
     *) printf 'package: unknown output scope: %s\n' "$1" >&2; return 1 ;;
   esac
-  sh "$root/scripts/check_owned_path.sh" "$dist_dir"
+  sh "$root/scripts/check_owned_path.sh" "$dist_dir" || return 1
+  lql_check_package_directory "$dist_dir"
 }
 
 lql_paths_overlap() {
@@ -146,12 +147,25 @@ lql_check_package_scratch() (
         exit 1
       fi
     done
+    lql_check_package_directory "$scratch" || exit 1
   done
+)
+
+lql_check_package_directory() (
+  existing=$1
+  while [ ! -e "$existing" ]; do
+    existing=$(dirname -- "$existing")
+  done
+  if [ ! -d "$existing" ]; then
+    printf 'package: expected a directory at %s for %s\n' "$existing" "$1" >&2
+    exit 1
+  fi
 )
 
 lql_check_package_workspace() (
   workspace=$(realpath -m -- "$1")
   sh "$root/scripts/check_owned_path.sh" --no-symlinks "$1" || exit 1
+  lql_check_package_directory "$workspace" || exit 1
   if [ -d "$workspace" ]; then
     existing_manifest=$(find "$workspace" \
       \( -name 'liblql-*-CHECKSUMS' -o -name 'liblql-*-BINARY-SHA256' \

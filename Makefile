@@ -198,7 +198,7 @@ thread-stack-check: test-release musl-stack-check
 musl-stack-check: test
 	@sh scripts/check_thread_stack.sh
 
-cross-build: build-debug-lua thread-stack-check
+cross-build: release-matrix-inputs build-debug-lua thread-stack-check
 	@sh scripts/cross_build.sh
 
 cross-test:
@@ -207,7 +207,11 @@ cross-test:
 lua-test: build-debug-lua
 	@cd -P . && ctest --preset debug-lua
 
-lua-rock: build-debug-lua
+.PHONY: lua-rock-inputs
+lua-rock-inputs:
+	@sh scripts/build_lua_rock.sh --check-inputs
+
+lua-rock: lua-rock-inputs build-debug-lua
 	@sh scripts/build_lua_rock.sh
 	@sh scripts/check_lua_rock.sh
 
@@ -310,9 +314,9 @@ release-matrix: release-matrix-inputs build-debug-lua
 
 # The matrix supplies binary artifact proof and source reconstruction supplies
 # the native Release suite. The version contract runs before this proof graph.
-release-pipeline: full-release-targets $(filter-out package-verify lifecycle-version-contract test-release,$(LQL_STANDARD_GATES)) direct-parity-matrix release-matrix
+release-pipeline: full-release-targets release-matrix-inputs $(filter-out package-verify lifecycle-version-contract test-release,$(LQL_STANDARD_GATES)) direct-parity-matrix release-matrix
 
-prerelease: full-release-targets lifecycle-version-contract release-pipeline
+prerelease: full-release-targets release-matrix-inputs lifecycle-version-contract release-pipeline
 
 .PHONY: full-release-targets
 full-release-targets:
