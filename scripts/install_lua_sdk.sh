@@ -24,11 +24,12 @@ if [ -d "$prefix" ]; then
   fi
 fi
 
-if [ ! -f "$build_dir/check-sdk-stage.cmake" ]; then
+if [ ! -f "$build_dir/check-sdk-stage.cmake" ] || [ ! -f "$build_dir/sdk-stage-libdir.txt" ]; then
   printf 'Lua SDK: configure the SDK producer before staging: %s\n' "$build_dir" >&2
   exit 1
 fi
 cmake -P "$build_dir/check-sdk-stage.cmake"
+libdir=$(cat "$build_dir/sdk-stage-libdir.txt")
 
 mkdir -p "$root/build/tmp"
 stage=$(mktemp -d "$root/build/tmp/lua-sdk-install.XXXXXXXX")
@@ -72,7 +73,6 @@ if [ -n "$displaced" ]; then
   exit 1
 fi
 version=$(sed -n 's/^#define LQL_VERSION "\(.*\)"/\1/p' "$build_dir/generated/include/lql/version.h")
-libdir=$(sed -n 's/^CMAKE_INSTALL_LIBDIR:[^=]*=//p' "$build_dir/CMakeCache.txt")
 if ! cmake -S "$root/cmake/lua-sdk-check" -B "$stage/check" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE= -DCMAKE_INSTALL_LIBDIR="$libdir" \
   -DLQL_LUA_SDK_PREFIX="$staged_sdk" -DLQL_RESOLVED_VERSION="$version"; then

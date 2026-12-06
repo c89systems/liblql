@@ -26,8 +26,13 @@ option(LQL_BUILD_SHARED "" ON)
 option(LQL_BUILD_BINARY "" ON)
 option(LQL_CLQL_STATIC "" OFF)
 option(LQL_BUILD_DIRECT_PROBE "" ON)
-set(LQL_VERSION_OVERRIDE "0.0.0" CACHE STRING "")
-set(version "${LQL_VERSION_OVERRIDE}")
+set(LQL_VERSION_OVERRIDE "" CACHE STRING "")
+set(version "0.0.0")
+if(LQL_VERSION_OVERRIDE)
+  set(version "${LQL_VERSION_OVERRIDE}")
+elseif(DEFINED ENV{LQL_VERSION_OVERRIDE})
+  set(version "$ENV{LQL_VERSION_OVERRIDE}")
+endif()
 if(DEFINED ENV{FIXTURE_WRONG_HEADER})
   set(version "$ENV{FIXTURE_WRONG_HEADER}")
 endif()
@@ -101,7 +106,13 @@ CMAKE_INSTALL_MODE=ABS_SYMLINK DESTDIR="$work/elsewhere" \
 cmp -s "$PACKAGE_TRACE" <(printf 'build\nSDK\nCLI\n') ||
   fail 'Darwin SDK and CLI did not share one prepared build'
 check_cache
-grep -Fxq 'LQL_VERSION_OVERRIDE:STRING=0.0.0' "$cache" || fail 'packaging retained a stale candidate version'
+grep -Fxq 'LQL_VERSION_OVERRIDE:STRING=' "$cache" || fail 'packaging left a version override in the preset cache'
+LQL_VERSION_OVERRIDE=0.4.2 cmake --preset "$preset" >"$work/configure.log" 2>&1
+grep -Fxq '#define LQL_VERSION "0.4.2"' "${cache%/*}/generated/include/lql/version.h" ||
+  fail 'a later direct configure ignored its version override'
+env -u LQL_VERSION_OVERRIDE cmake --preset "$preset" >"$work/configure.log" 2>&1
+grep -Fxq '#define LQL_VERSION "0.0.0"' "${cache%/*}/generated/include/lql/version.h" ||
+  fail 'a later direct configure retained a version override'
 for entry in BINDIR:bin LIBDIR:lib INCLUDEDIR:include DATADIR:share; do
   grep -Fx "CMAKE_INSTALL_${entry%:*}:PATH=${entry#*:}" "$cache" >/dev/null ||
     fail "packaging retained an unsafe install destination for ${entry%:*}"

@@ -29,6 +29,7 @@ if [ "$checksum_suffix" = BINARY-SHA256 ]; then
 fi
 version_header=$build_dir/generated/include/lql/version.h
 expected_version=$(sh scripts/print_release_version.sh)
+export LQL_VERSION_OVERRIDE="$expected_version"
 build_testing=OFF
 
 case "$target" in
@@ -41,7 +42,7 @@ if [ "$products" != cli ]; then
     sh scripts/deps.sh "$target" >/dev/null
   fi
   cmake --preset "$preset" \
-    -DLQL_VERSION_OVERRIDE="$expected_version" \
+    -ULQL_VERSION_OVERRIDE \
     -DBUILD_TESTING="$build_testing" \
     -DLQL_BUILD_STATIC=ON \
     -DLQL_BUILD_SHARED=ON \

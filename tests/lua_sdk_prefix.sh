@@ -385,6 +385,20 @@ sh scripts/install_lua_sdk.sh "$work/multiarch-build" "$work/dot-sdk" \
   >>"$work/dot-sdk.log" 2>&1 || { cat "$work/dot-sdk.log"; fail 'dot-libdir SDK refresh failed'; }
 [[ -f "$work/dot-sdk/liblql.so.0" ]] || fail 'dot-libdir SDK refresh lost the shared library'
 
+# GNUInstallDirs expands relative paths under / even when the cache retains lib.
+root_sdk=$work/root-prefix-sdk
+cmake -S "$root" -B "$work/multiarch-build" -DCMAKE_INSTALL_PREFIX=/ \
+  -DCMAKE_INSTALL_LIBDIR:PATH=lib -DCMAKE_INSTALL_INCLUDEDIR:PATH=include \
+  -DCMAKE_INSTALL_DATAROOTDIR:PATH=share -DCMAKE_INSTALL_DATADIR:PATH=share \
+  >"$work/root-prefix.log" 2>&1 &&
+sh scripts/install_lua_sdk.sh "$work/multiarch-build" "$root_sdk" \
+  >>"$work/root-prefix.log" 2>&1 || { cat "$work/root-prefix.log"; fail 'root-prefix SDK staging failed'; }
+[[ -f "$root_sdk/usr/lib/liblql.so.0" && -f "$root_sdk/usr/include/lql/lql.h" &&
+   -f "$root_sdk/usr/share/doc/liblql/LICENSE" ]] || fail 'root-prefix SDK lost its effective install layout'
+root_sdk_libdir=$(PKG_CONFIG_PATH="$root_sdk/usr/lib/pkgconfig" pkg-config --variable=libdir liblql)
+[[ $(realpath -e -- "$root_sdk_libdir") == "$root_sdk/usr/lib" ]] ||
+  fail 'root-prefix SDK pkg-config metadata did not relocate'
+
 # Familiar SDK filenames do not grant ownership of an untracked prefix.
 legacy_sdk=$work/legacy-sdk
 cp -a "$root/build/lua-sdk" "$legacy_sdk"
