@@ -190,15 +190,16 @@ invalid-input checks. Consumers exercise default worker stacks and 64 KiB stacks
 where permitted (otherwise the platform's reported minimum). Full semantic,
 performance, and memory-checking suites stay native.
 
-`make package-qemu-smoke` reruns only those 12 ARM artifact smoke tests against
-the checksum-listed archives already in `dist/`, using its own generated tree.
-Prepare archives with `make release-matrix`. Workstation prerequisites are
+`make package-qemu-smoke` reruns those 12 ARM artifact smoke tests against
+the checksum-listed archives in `dist/`. For a rehearsal, run
+`make release-matrix` then `LQL_DIST_DIR=build/prerelease make package-qemu-smoke`.
+Workstation prerequisites are
 `qemu-aarch64` and `qemu-arm` on PATH (the QEMU user-mode package) and the selected
 Bootlin collections from `make deps-cross`. Missing runners/sysroots and runtime
 failures fail the gate; verification never installs tools or rebuilds packages.
-Darwin validation and packaging share explicit preset settings that compile
-tests under Clang on both cold and warm builds. Packaging does not execute
-Darwin test binaries on Linux.
+GitHub Actions runs the native Apple Silicon CTest suite on branch pushes.
+On macOS, use the `darwin-debug` configure, build, and test presets with Xcode.
+Darwin release archives are built and verified locally through osxcross.
 
 Packaging scratch and extraction workspaces stay under this checkout's `build/`.
 Cache overrides use `build/`, `.cache/` or the declared global cpkt cache.

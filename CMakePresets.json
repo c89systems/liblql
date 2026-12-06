@@ -22,6 +22,16 @@
       }
     },
     {
+      "name": "darwin-debug",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "BUILD_TESTING": "ON"
+      }
+    },
+    {
       "name": "musl-debug",
       "inherits": "debug",
       "cacheVariables": {
@@ -137,6 +147,10 @@
   ],
   "buildPresets": [
     {
+      "name": "darwin-debug",
+      "configurePreset": "darwin-debug"
+    },
+    {
       "name": "musl-debug",
       "configurePreset": "musl-debug"
     },
@@ -195,6 +209,11 @@
       "hidden": true,
       "output": { "outputOnFailure": true },
       "execution": { "noTestsAction": "error", "stopOnFailure": true, "jobs": 1 }
+    },
+    {
+      "name": "darwin-debug",
+      "inherits": "test-base",
+      "configurePreset": "darwin-debug"
     },
     {
       "name": "musl-debug",
