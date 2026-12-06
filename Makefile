@@ -24,6 +24,13 @@ lifecycle-workspace:
 override LQL_STANDARD_GATES := cli-parity-contract lifecycle-check lifecycle-version-contract target-tool-check toolchain-policy-check ctest-contract selector-ast-contract sdk-parity-contract direct-reset direct-no-lonejson test test-release musl-stack-check development-runtime-check mutation-literal-parity shared-only-smoke lua-test lua-rock-toolchain-override-check lua-cli-smoke lua-cli-clql-parity lua-cli-parity lua-artifact-privacy-regression dependency-cache-privacy-regression valgrind fuzz-smoke install-smoke clql-smoke clql-selector-parity clql-mutation-parity package-verify sdk-parity-gate direct-perf-gate direct-callback-whitespace direct-live-heap format-check
 TEST_ALL_GATES ?= $(LQL_STANDARD_GATES)
 
+# Resolve the public wrappers that share the same Make prerequisite graph.
+lifecycle_goals := $(MAKECMDGOALS) $(if $(filter test-all-gates,$(MAKECMDGOALS)),$(TEST_ALL_GATES))
+lifecycle_goals += $(if $(filter release-proof,$(MAKECMDGOALS)),$(LQL_STANDARD_GATES) release-matrix)
+lua_artifact_preflight := $(if $(filter lua-artifact-smoke,$(lifecycle_goals)),lua-artifact-inputs)
+lua_rock_preflight := $(if $(filter lua-rock lua-cli-smoke lua-cli-clql-parity lua-cli-parity,$(lifecycle_goals)),lua-rock-inputs)
+full_matrix_preflight := $(if $(LQL_RELEASE_TARGETS),,$(if $(filter cross-build release-matrix,$(lifecycle_goals)),release-matrix-inputs))
+
 help:
 	@printf '%s\n' \
 	  'make deps-debug    ensure native debug Bootlin GCC lifecycle tools' \
@@ -108,7 +115,7 @@ help:
 deps:
 	@sh scripts/deps.sh
 
-deps-debug:
+deps-debug: | $(lua_artifact_preflight) $(lua_rock_preflight) $(full_matrix_preflight)
 	@sh scripts/deps.sh x86_64-linux-gnu >/dev/null
 
 deps-release:
@@ -164,18 +171,18 @@ selector-ast-contract:
 sdk-parity-contract:
 	@sh scripts/check_sdk_parity_contract.sh
 
-build-debug:
+build-debug: | $(if $(filter cross-build,$(lifecycle_goals)),$(full_matrix_preflight))
 	@sh scripts/build.sh
 
 build-release: deps-debug
-	@cd -P . && cmake --preset release && cmake --build --preset release
+	@cd -P . && cmake --preset release -ULQL_VERSION_OVERRIDE && cmake --build --preset release
 
 .PHONY: prepare-native-sdk
 prepare-native-sdk: build-release
 	@sh scripts/install_lua_sdk.sh build/release build/lua-sdk
 
 build-debug-lua: prepare-native-sdk
-	@cd -P . && cmake --preset debug-lua && \
+	@cd -P . && cmake --preset debug-lua -ULQL_VERSION_OVERRIDE && \
 	  cmake --build --preset debug-lua --target lql_lua_core lql_lua_runner lql_lua_fault_test
 	@scripts/check_lua_symbols.sh build/debug-lua/lua/lql/core.so build/debug-lua
 
@@ -242,7 +249,7 @@ lua-env:
 	@printf "export LQL_LUA_RUNNER='%s/build/debug-lua/lql_lua_runner'\n" "$$(pwd -P)"
 	@printf "export LQL_LUA_SDK_PREFIX='%s/build/lua-sdk'\n" "$$(pwd -P)"
 
-release-lua-artifacts:
+release-lua-artifacts: | $(lua_artifact_preflight)
 	@LQL_PACKAGE_CHECKSUM_MODE=reset LQL_DIST_DIR="$(LQL_LUA_REHEARSAL_DIR)" sh scripts/package_lua.sh
 
 .PHONY: lua-artifact-inputs
@@ -283,9 +290,8 @@ package-clql: package
 	@LQL_BINARY_PACKAGE_DIR="$(LQL_BINARY_PACKAGE_DIR)" sh scripts/package.sh x86_64-linux-gnu binary cli
 
 # Check every requested verification workspace before running the shared producer.
-source_rehearsal_goals := $(MAKECMDGOALS) $(if $(filter test-all-gates,$(MAKECMDGOALS)),$(TEST_ALL_GATES))
-package-source: | $(if $(filter package-source-smoke,$(source_rehearsal_goals)),source-smoke-inputs) \
-                  $(if $(filter source-manifest-exactness,$(source_rehearsal_goals)),source-manifest-inputs)
+package-source: | $(if $(filter package-source-smoke,$(lifecycle_goals)),source-smoke-inputs) \
+                  $(if $(filter source-manifest-exactness,$(lifecycle_goals)),source-manifest-inputs)
 	@LQL_PACKAGE_CHECKSUM_MODE=reset LQL_DIST_DIR="$(LQL_SOURCE_REHEARSAL_DIR)" sh scripts/stage_release_sources.sh
 
 .PHONY: source-smoke-inputs

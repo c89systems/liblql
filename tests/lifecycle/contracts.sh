@@ -188,6 +188,29 @@ for round in one two; do
 done
 cmp "$work/one.tar.gz" "$work/two.tar.gz" || fail 'tar bytes depend on staging metadata'
 for archive in "$work/one/dist/"*; do cmp "$archive" "$work/two/dist/${archive##*/}" || fail 'Lua artifact is not deterministic'; done
+
+# Give each incomplete source tarball a matching manifest and valid checksums.
+source_dist=$work/source-dist
+LQL_DIST_DIR="$source_dist" LQL_SOURCE_PACKAGE_BUILD_DIR="$work/source-stage" sh scripts/package_source.sh
+source_name=liblql-$(sh scripts/print_release_version.sh)
+mkdir "$work/source-extract"
+tar -xzf "$source_dist/$source_name.tar.gz" -C "$work/source-extract"
+source_root=$work/source-extract/$source_name
+cp "$source_root/RELEASE_MANIFEST" "$work/source-manifest"
+for path in cmake/LqlLuaSdk.cmake cmake/lua-sdk-check/CMakeLists.txt scripts/install_lua_sdk.sh; do
+  mv "$source_root/$path" "$work/missing"
+  grep -Fxv "$path" "$work/source-manifest" >"$source_root/RELEASE_MANIFEST"
+  tar -czf "$source_dist/$source_name.tar.gz" -C "$work/source-extract" "$source_name"
+  (cd "$source_dist" && sha256sum "$source_name.tar.gz" >"$source_name-CHECKSUMS")
+  if LQL_DIST_DIR="$source_dist" LQL_PACKAGE_VERIFY_DIR="$work/source-verify" \
+    sh scripts/package_verify.sh source >"$work/source.log" 2>&1; then
+    fail "source verification accepted an archive missing $path"
+  fi
+  grep -Fq "missing source payload path: $path" "$work/source.log" || {
+    cat "$work/source.log"; fail "missing source payload diagnostic for $path";
+  }
+  mv "$work/missing" "$source_root/$path"
+done
 # Target identity comes from artifact bytes as well as the chosen toolchain.
 reader=$(command -v readelf)
 cat >"$work/checkout/build/CMakeCache.txt" <<CACHE

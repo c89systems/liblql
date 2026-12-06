@@ -516,6 +516,8 @@ verify_source_archive() {
     cmake/LqlDependencyCache.cmake \
     cmake/LqlDevelopmentRuntime.cmake \
     cmake/LqlLuaRuntime.cmake \
+    cmake/LqlLuaSdk.cmake \
+    cmake/lua-sdk-check/CMakeLists.txt \
     cmake/LqlTestContract.cmake \
     docs/liblql-self-contained-execution-spec.md \
     tools/lql_lua_runner.c \
@@ -537,6 +539,7 @@ verify_source_archive() {
     scripts/check_library_symbols.sh \
     scripts/check_artifact_architecture.sh \
     scripts/check_lua_symbols.sh \
+    scripts/install_lua_sdk.sh \
     scripts/check_release_commit.sh \
     scripts/lql_public_symbols.txt \
     tests/cli-parity/CMakeLists.txt \

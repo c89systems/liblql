@@ -155,6 +155,11 @@ lql_check_lua_package_prerequisites() {
     printf '%s\n' 'package verify: prepare native Lua prerequisites with make build-debug-lua' >&2
     return 1
   fi
+  lql_link_library=$(readlink -e -- "$sdk_prefix/lib/liblql.so") || lql_link_library=
+  if [ "$lql_link_library" != "$(readlink -e -- "$sdk_prefix/lib/liblql.so.0")" ]; then
+    printf '%s\n' 'package verify: Lua SDK linker entry liblql.so must resolve to liblql.so.0. Run make build-debug-lua.' >&2
+    return 1
+  fi
   if ! grep -Fxq "#define LQL_VERSION \"$2\"" "$sdk_prefix/include/lql/version.h"; then
     printf 'package verify: prepare the native Lua SDK for %s with make build-debug-lua\n' "$2" >&2
     return 1

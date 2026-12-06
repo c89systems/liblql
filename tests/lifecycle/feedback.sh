@@ -235,26 +235,36 @@ RUNNER
   grep -Fxq 'prior release inventory' dist/retained || fail 'final release discarded its previous inventory'
   rm build/final-release-link dist/retained
   : >"$TRACE"
-  if make --no-print-directory lua-rock LQL_LUA_SDK_PREFIX=build/luarocks/sdk \
+  if make --no-print-directory -k lua-rock LQL_LUA_SDK_PREFIX=build/luarocks/sdk \
     LQL_LUAROCKS_TREE=build/luarocks >"$work/overlap.log" 2>&1; then
     fail 'Lua rock target accepted overlapping installation paths'
   fi
   grep -Fq 'SDK prefix and LuaRocks tree overlap' "$work/overlap.log" || fail 'missing Lua rock preflight diagnostic'
   [[ ! -s "$TRACE" && ! -e build/luarocks ]] || fail 'Lua rock target started prerequisites before preflight'
   : >"$TRACE"
-  if make --no-print-directory lua-artifact-smoke LQL_LUA_REHEARSAL_DIR=dist \
+  if make --no-print-directory -k lua-artifact-smoke LQL_LUA_REHEARSAL_DIR=dist \
     >"$work/overlap.log" 2>&1; then
     fail 'Lua artifact smoke accepted release dist'
   fi
   grep -Fq 'standalone source packaging requires LQL_DIST_DIR under build/' "$work/overlap.log" ||
     fail 'missing Lua artifact output diagnostic'
   [[ ! -s "$TRACE" ]] || fail 'Lua artifact smoke started prerequisites before validating its output'
-  if make --no-print-directory lua-artifact-smoke LQL_LUA_REHEARSAL_DIR=build/lua-candidate \
-    LQL_PACKAGE_VERIFY_DIR=build/lua-candidate >"$work/overlap.log" 2>&1; then
-    fail 'Lua artifact smoke accepted overlapping verification workspace'
-  fi
-  grep -Fq 'scratch overlaps package output' "$work/overlap.log" || fail 'missing Lua artifact workspace diagnostic'
-  [[ ! -s "$TRACE" && ! -e build/lua-candidate ]] || fail 'Lua artifact smoke started prerequisites before workspace validation'
+  lua_candidate=build/lua-candidate
+  mkdir "$lua_candidate"
+  printf 'retained Lua archive\n' >"$lua_candidate/liblql-lua-0.4.0.tar.gz"
+  (cd "$lua_candidate" && sha256sum liblql-lua-0.4.0.tar.gz >liblql-0.4.0-CHECKSUMS)
+  for operation in lua-artifact-smoke test-all; do
+    if make --no-print-directory -k "$operation" TEST_ALL_GATES=lua-artifact-smoke \
+      LQL_LUA_REHEARSAL_DIR="$lua_candidate" LQL_PACKAGE_VERIFY_DIR="$lua_candidate" \
+      >"$work/overlap.log" 2>&1; then
+      fail "$operation accepted overlapping Lua verification workspace"
+    fi
+    grep -Fq 'scratch overlaps package output' "$work/overlap.log" ||
+      fail "missing $operation Lua artifact workspace diagnostic"
+    [[ ! -s "$TRACE" ]] || fail "$operation started Lua prerequisites before workspace validation"
+    (cd "$lua_candidate" && sha256sum --strict -c liblql-0.4.0-CHECKSUMS) >/dev/null
+    [[ $(find "$lua_candidate" -mindepth 1 | wc -l) == 2 ]] || fail "$operation published Lua artifacts after rejection"
+  done
   . scripts/package_output.sh
   lql_package_output binary
   release_manifest=$dist_dir/liblql-0.4.1-CHECKSUMS
@@ -364,6 +374,7 @@ RUNNER
   [[ ! -s "$TRACE" && ! -e build/selected ]] || fail 'selected matrix wrote outputs before checking prerequisites'
   mkdir -p build/lua-sdk/include/lql build/lua-sdk/lib build/debug-lua/lua-5.5.1/src
   touch build/lua-sdk/include/lql/lql.h build/lua-sdk/lib/liblql.so.0 build/debug-lua/lua-5.5.1/src/lua.h
+  ln -s liblql.so.0 build/lua-sdk/lib/liblql.so
   printf '#define LQL_VERSION "0.4.1"\n' >build/lua-sdk/include/lql/version.h
   printf '%s\n' "$checkout/build/alternate-sdk/lib/liblql.so.0" >build/debug-lua/lql_lua_runner
   chmod +x build/debug-lua/lql_lua_runner
@@ -375,6 +386,19 @@ RUNNER
     fail 'missing mismatched runner prerequisite diagnostic'
   [[ ! -s "$TRACE" && ! -e build/selected ]] || fail 'selected matrix wrote outputs before checking the Lua runner'
   printf '%s\n' "$checkout/build/lua-sdk/lib/liblql.so.0" >build/debug-lua/lql_lua_runner
+  rm build/lua-sdk/lib/liblql.so
+  for linker_entry in missing wrong; do
+    if [[ "$linker_entry" == wrong ]]; then touch build/lua-sdk/lib/liblql.so; fi
+    if make --no-print-directory -k release-matrix LQL_DIST_DIR=build/selected \
+      LQL_RELEASE_TARGETS=x86_64-linux-gnu >"$work/overlap.log" 2>&1; then
+      fail "selected matrix accepted a $linker_entry SDK linker entry"
+    fi
+    grep -Fq 'Lua SDK linker entry liblql.so must resolve to liblql.so.0' "$work/overlap.log" ||
+      fail "missing diagnostic for a $linker_entry SDK linker entry"
+    [[ ! -s "$TRACE" && ! -e build/selected ]] || fail 'selected matrix wrote outputs before checking the linker entry'
+  done
+  rm build/lua-sdk/lib/liblql.so
+  ln -s liblql.so.0 build/lua-sdk/lib/liblql.so
   for operation in release-matrix cross-build; do
     : >"$TRACE"
     make --no-print-directory "$operation" LQL_DIST_DIR=build/selected LQL_RELEASE_TARGETS=x86_64-linux-gnu \
@@ -479,7 +503,7 @@ RUNNER
   for operation in release-matrix cross-build release-pipeline prerelease; do
     for path in build/blocked-workspace build/blocked-workspace/subdir; do
       : >"$TRACE"
-      if make --no-print-directory "$operation" LQL_RELEASE_TARGETS= LQL_DIST_DIR=build/selected \
+      if make --no-print-directory -k "$operation" LQL_RELEASE_TARGETS= LQL_DIST_DIR=build/selected \
         LQL_PACKAGE_VERIFY_DIR="$path" >"$work/overlap.log" 2>&1; then
         fail "$operation accepted a verification path blocked by a file"
       fi
