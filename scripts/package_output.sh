@@ -134,6 +134,15 @@ lql_release_manifest_is_complete() (
   [ "$status" = missing ]
 )
 
+lql_package_manifest() (
+  set -- "$dist_dir"/liblql-*-"$checksum_suffix"
+  if [ "$#" -ne 1 ] || [ ! -f "$1" ] || [ -L "$1" ]; then
+    printf 'package: expected exactly one %s manifest in %s\n' "$checksum_suffix" "$dist_dir" >&2
+    exit 1
+  fi
+  printf '%s\n' "$1"
+)
+
 lql_validate_checksum_records() {
   if ! awk '
     length($1) != 64 || $1 !~ /^[[:xdigit:]]+$/ || $2 !~ /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/ ||
@@ -176,7 +185,8 @@ lql_lua_runner_uses_sdk() {
 
 lql_check_lua_package_prerequisites() {
   sdk_prefix=$1/build/lua-sdk
-  lua_include=$1/build/debug-lua/lua-5.5.1/src
+  lua_include=$(sed -n 's/^LQL_LUA_INCLUDE_DIR:INTERNAL=//p' "$1/build/debug-lua/CMakeCache.txt" 2>/dev/null) ||
+    lua_include=
   lua_runner=$1/build/debug-lua/lql_lua_runner
   if [ ! -f "$lua_include/lua.h" ] || [ ! -x "$lua_runner" ] ||
      [ ! -f "$sdk_prefix/lib/liblql.so.0" ] || [ ! -f "$sdk_prefix/include/lql/lql.h" ]; then

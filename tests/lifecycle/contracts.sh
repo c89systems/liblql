@@ -13,34 +13,6 @@ mkdir -p "$work/checkout/scripts" "$work/checkout/build" "$work/sibling"
 mkdir -p "$work/checkout/cmake"
 cp cmake/LqlCachePaths.cmake "$work/checkout/cmake/"
 cp scripts/{check_owned_path,remove_path,install_lua_sdk,package_output}.sh "$work/checkout/scripts/"
-cp scripts/build_lua_rock.sh "$work/checkout/scripts/"
-cp scripts/validate_luarocks.sh "$work/checkout/scripts/"
-cat >"$work/checkout/scripts/package-verify.sh" <<'VERIFY'
-#!/bin/sh
-set -eu
-test "$1" = lua
-printf '%s\n' "$LQL_DIST_DIR"
-VERIFY
-chmod +x "$work/checkout/scripts/package-verify.sh"
-validator=$work/checkout/scripts/validate_luarocks.sh
-[[ $(env -u LQL_DIST_DIR -u LQL_LUA_REHEARSAL_DIR sh "$validator") == build/package-lua-rehearsal ]] ||
-  fail 'standalone Lua validator did not select the default rehearsal'
-[[ $(env -u LQL_DIST_DIR LQL_LUA_REHEARSAL_DIR=build/custom-rock sh "$validator") == build/custom-rock ]] ||
-  fail 'standalone Lua validator ignored the rehearsal override'
-[[ $(LQL_LUA_REHEARSAL_DIR=build/custom-rock LQL_DIST_DIR=dist sh "$validator") == dist ]] ||
-  fail 'standalone Lua validator ignored the explicit artifact directory'
-lua_headers=$work/checkout/build/debug-lua/lua-5.5.1/src
-mkdir -p "$lua_headers" "$work/checkout/build/release/generated/include/lql" "$work/checkout/build/luarocks"
-touch "$lua_headers/lua.h"
-printf '#define LQL_VERSION "0.4.1"\n' >"$work/checkout/build/release/generated/include/lql/version.h"
-printf 'existing rock\n' >"$work/checkout/build/luarocks/keep"
-if env -u LQL_LUA_SDK_PREFIX -u LQL_LUAROCKS_TREE LIBLQL_TOOLCHAIN_OVERRIDE=1 CC="$(command -v cc)" \
-  LQL_LUA_ROCK_LUA_INCDIR="$lua_headers" sh "$work/checkout/scripts/build_lua_rock.sh" \
-  >"$work/missing-default-sdk.log" 2>&1; then
-  fail 'rock refresh accepted a missing default SDK'
-fi
-grep -Fq 'expected a prepared liblql SDK' "$work/missing-default-sdk.log" || fail 'missing default SDK diagnostic'
-grep -Fxq 'existing rock' "$work/checkout/build/luarocks/keep" || fail 'rock refresh deleted the existing tree'
 mkdir "$work/sibling/sdk-scratch"
 ln -s "$work/sibling/sdk-scratch" "$work/checkout/build/sdk-parent"
 if sh "$work/checkout/scripts/install_lua_sdk.sh" "$work/checkout/build/producer" \
@@ -120,10 +92,6 @@ if [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]]; then
   mkdir "$work/other-case"
   multiarch_case=$work/multiarch-case
   fixture_build=$root/build/lifecycle-check/lowercase-debug
-  if [[ ${LIBLQL_TOOLCHAIN_OVERRIDE:-} == 1 ]]; then
-    multiarch_case+=/override
-    fixture_build=$work/lowercase-debug
-  fi
   mkdir -p "$multiarch_case/relative"
   ln -s "$work/other-case" "$multiarch_case/relative/build"
   if LQL_PKGCONFIG_MULTIARCH_BUILD_DIR="$work/multiarch-case" \
@@ -153,9 +121,6 @@ if [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]]; then
       cmake --build "$fixture_build" --target lql_thread_stack_test
       ctest --test-dir "$fixture_build" -R '^lql\.thread_stack\.contract$' \
         --stop-on-failure --output-on-failure --no-tests=error
-      ;;
-    LQL_USES_GLIBC:INTERNAL=)
-      [[ ${LIBLQL_TOOLCHAIN_OVERRIDE:-} == 1 ]] || fail 'the default Debug fixture did not detect glibc'
       ;;
     *) fail 'the Debug fixture did not record its glibc detection result' ;;
   esac

@@ -66,7 +66,7 @@ performance claim with profiling and paired Go/C benchmarks.
   temporal, array, range, indexed, selector AST JSON, and large-record cases.
   It is a semantic parity gate: unsupported rows and counter/output mismatches
   are failures. The shared release proof graph runs it after the standard
-  checks and before building the package matrix. `make perf-gate` owns hard
+  checks and before building the package matrix. `make direct-perf-gate` owns hard
   C-vs-Go speed/RSS enforcement.
 - `make direct-profile-hotspots` is the bounded C profiling gate before
   performance-directed scanner/emitter changes. It profiles the currently

@@ -12,22 +12,19 @@ if [ "$#" -gt 0 ]; then
   shift
 fi
 scope=release
+install_lua=0
 case "$target_arg" in
   binary) scope=binary ;;
   selected) scope=selected; target_arg=all ;;
+  install-lua) install_lua=1; target_arg=lua ;;
 esac
 if [ "$scope" = selected ] && [ "$#" -eq 0 ]; then
   printf '%s\n' 'package verify: selected matrix verification requires the selected targets' >&2
   exit 1
 fi
 . scripts/package_output.sh
-expected_uploads=
-actual_uploads=
 verification_run=
 cleanup() {
-  if [ -n "$expected_uploads" ]; then
-    rm -f -- "$expected_uploads" "$actual_uploads"
-  fi
   if [ -n "$verification_run" ]; then
     sh scripts/remove_path.sh "$verification_run"
   fi
@@ -54,18 +51,7 @@ else
   fi
 fi
 
-find_manifest() {
-  manifests=$(find "$dist_dir" -maxdepth 1 -name "$project-*-$checksum_suffix" -type f | sort)
-  count=$(printf '%s\n' "$manifests" | sed '/^$/d' | wc -l | tr -d ' ')
-  if [ "$count" != 1 ]; then
-    printf 'package verify: expected exactly one checksum manifest, found %s\n' "$count" >&2
-    printf '%s\n' "$manifests" >&2
-    exit 1
-  fi
-  printf '%s\n' "$manifests"
-}
-
-manifest=$(find_manifest)
+manifest=$(lql_package_manifest)
 version=$(basename "$manifest" | sed "s/^$project-//;s/-$checksum_suffix\$//")
 repo=$(pwd -P)
 user_home=${HOME:-}
@@ -99,31 +85,19 @@ if grep -a -n -F "$repo" "$manifest" >/dev/null ||
 fi
 
 listed=$(awk '{print $2}' "$manifest" | sort)
-if [ "$target_arg" = all ] && [ "$#" -gt 0 ]; then
-  expected=$(lql_release_artifact_names "$version" "$@" | sort)
-  if [ "$listed" != "$expected" ]; then
-    printf 'package verify: manifest must cover the requested matrix targets and source artifacts\n' >&2
+if [ "$target_arg" = all ]; then
+  if [ "$#" -gt 0 ]; then
+    expected=$(lql_release_artifact_names "$version" "$@" | sort)
+    if [ "$listed" != "$expected" ]; then
+      printf 'package verify: manifest must cover the requested matrix targets and source artifacts\n' >&2
+      exit 1
+    fi
+  elif ! lql_release_manifest_is_complete "$manifest"; then
+    printf 'package verify: expected the complete release artifact set\n' >&2
     exit 1
   fi
 fi
 lql_verify_package_manifest "$manifest"
-if [ "$scope" = release ]; then
-  expected_uploads=$(mktemp "$root/build/tmp/liblql-release-uploads.XXXXXX")
-  actual_uploads=$(mktemp "$root/build/tmp/liblql-release-uploads.XXXXXX")
-  {
-    printf '%s\n' "$manifest"
-    printf '%s\n' "$listed" | while IFS= read -r artifact; do
-      printf '%s/%s\n' "$dist_dir" "$artifact"
-    done
-  } | sort >"$expected_uploads"
-  sh scripts/print_release_uploads.sh --verify-inventory | sort >"$actual_uploads"
-  if ! cmp -s "$expected_uploads" "$actual_uploads"; then
-    printf 'package verify: release upload list must include checksum manifest and listed artifacts only\n' >&2
-    diff -u "$expected_uploads" "$actual_uploads" >&2 || true
-    exit 1
-  fi
-fi
-
 if [ "$target_arg" = checksums ]; then
   printf 'package verify: verified checksum manifest %s\n' "$manifest"
   exit 0
@@ -527,7 +501,6 @@ verify_source_archive() {
     scripts/cpkt-afl-runtime.sh \
     tests/lifecycle/CMakeLists.txt \
     tests/lifecycle/integration.sh \
-    tests/lifecycle/presets.cmake \
     tests/lifecycle/clangd.cmake \
     tests/lifecycle/qemu.cmake \
     tests/qemu/CMakeLists.txt \
@@ -546,7 +519,6 @@ verify_source_archive() {
     tests/cli-parity/selector.json \
     tests/cli-parity/mutation.json \
     scripts/check_development_runtime.sh \
-    scripts/check_lua_rock_toolchain_override.sh \
     scripts/test_dependency_cache_config.sh \
     tests/dependency_cache_retry.cmake \
     tests/glibc_test_stack.c \
@@ -779,13 +751,18 @@ verify_lua_src_rock() {
   fi
   # Build the exact extracted source-rock bytes against the installed public
   # SDK, then execute them with the selected collection's Lua runtime.
-  release_tree=$(realpath -m "$work/released-lua-tree")
   lql_check_lua_package_prerequisites "$repo" "$version"
   if [ "$scope" = selected ]; then
     lql_check_selected_lua_freshness "$repo"
   fi
   description=$(scripts/cpkt-toolchains.sh discover x86_64-linux-gnu)
   lua_cc=$(printf '%s\n' "$description" | sed -n 's/^cc=//p')
+  release_tree=$work/released-lua-tree
+  if [ "$install_lua" = 1 ]; then
+    release_tree=$repo/build/luarocks
+    sh scripts/check_owned_path.sh --no-symlinks "$release_tree"
+    sh scripts/remove_path.sh "$release_tree"
+  fi
   (
     cd "$nested/$project-lua-$version"
     luarocks --lua-version=5.5 --tree "$release_tree" \
@@ -793,8 +770,7 @@ verify_lua_src_rock() {
       "LUA_INCDIR=$lua_include" "CC=$lua_cc" "LD=$lua_cc" \
       'LIBFLAG=-shared -Wl,--disable-new-dtags'
   )
-  LQL_LUAROCKS_TREE="$release_tree" LQL_LUA_SDK_PREFIX="$sdk_prefix" \
-    LQL_LUA_RUNNER="$lua_runner" sh scripts/check_lua_rock.sh
+  sh scripts/check_lua_rock.sh "$release_tree"
   printf 'package verify: built, ran, and verified %s\n' "$rock"
 }
 

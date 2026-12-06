@@ -34,7 +34,7 @@ expect_failure 'dedicated LQL_DIST_DIR under build/' env LQL_DIST_DIR=dist \
 expect_failure 'unknown target' env LQL_DIST_DIR="$work/selected" \
   LQL_RELEASE_TARGETS=unknown sh scripts/package_matrix.sh --check-inputs
 expect_failure 'requires the release inventory in dist/' env LQL_DIST_DIR="$work/selected" \
-  sh scripts/print_release_uploads.sh --complete
+  sh scripts/print_release_uploads.sh
 
 binary_dist=$work/binary
 mkdir "$binary_dist"

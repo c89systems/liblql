@@ -11,33 +11,13 @@ include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  if(DEFINED ENV{LIBLQL_TOOLCHAIN_OVERRIDE} AND
-     "$ENV{LIBLQL_TOOLCHAIN_OVERRIDE}" STREQUAL "1")
-    message(WARNING
-      "LIBLQL_TOOLCHAIN_OVERRIDE=1: accepting caller-supplied Linux toolchain")
-  elseif(NOT DEFINED CPKT_SOURCE OR NOT CPKT_SOURCE STREQUAL "bootlin" OR
-         NOT DEFINED CPKT_ROOT)
-    message(FATAL_ERROR
-      "liblql Linux builds require the pinned Bootlin toolchain; set LIBLQL_TOOLCHAIN_OVERRIDE=1 only for an explicit caller-supplied override")
-  else()
-    string(FIND "${CMAKE_C_COMPILER}" "${CPKT_ROOT}/bin/"
-           LQL_BOOTLIN_COMPILER_PREFIX)
-    if(LQL_BOOTLIN_COMPILER_PREFIX EQUAL 0)
-      set(LQL_LIFECYCLE_COMPILER_ACCEPTED TRUE)
-    elseif(DEFINED CPKT_AFLPP_ACTIVE AND CPKT_AFLPP_ACTIVE AND
-           DEFINED CPKT_AFL_CC AND CMAKE_C_COMPILER STREQUAL CPKT_AFL_CC)
-      # AFL++ is built from and delegates to this same selected Bootlin GCC.
-      set(LQL_LIFECYCLE_COMPILER_ACCEPTED TRUE)
-    else()
-      set(LQL_LIFECYCLE_COMPILER_ACCEPTED FALSE)
-    endif()
-    if(NOT LQL_LIFECYCLE_COMPILER_ACCEPTED)
-      message(FATAL_ERROR
-        "liblql Linux builds require the pinned Bootlin toolchain; set LIBLQL_TOOLCHAIN_OVERRIDE=1 only for an explicit caller-supplied override")
-    elseif(NOT CMAKE_C_COMPILER_ID STREQUAL "GNU")
-      message(FATAL_ERROR
-        "liblql Linux Bootlin builds require GCC")
-    endif()
+  string(FIND "${CMAKE_C_COMPILER}" "${CPKT_ROOT}/bin/" bootlin_compiler_prefix)
+  # The AFL++ driver delegates to the same pinned Bootlin GCC.
+  if(NOT CPKT_SOURCE STREQUAL "bootlin" OR NOT CPKT_ROOT OR
+     NOT CMAKE_C_COMPILER_ID STREQUAL "GNU" OR
+     (NOT bootlin_compiler_prefix EQUAL 0 AND
+      NOT (CPKT_AFLPP_ACTIVE AND CMAKE_C_COMPILER STREQUAL CPKT_AFL_CC)))
+    message(FATAL_ERROR "liblql Linux builds require the pinned Bootlin toolchain; use make build or the project CMake presets")
   endif()
 endif()
 
@@ -76,7 +56,6 @@ option(LQL_BUILD_LUA "Build Lua 5.5 facade module" OFF)
 option(LQL_INSTALL "Install liblql SDK artifacts" ON)
 set(LQL_LUA_SDK_PREFIX "" CACHE PATH "Installed liblql SDK prefix used to build the Lua module")
 set(LQL_VERSION_OVERRIDE "" CACHE STRING "Version override")
-set(LQL_DIST_DIR "dist" CACHE PATH "Release artifact output directory")
 
 if(NOT LQL_BUILD_STATIC AND NOT LQL_BUILD_SHARED)
   message(FATAL_ERROR "Enable LQL_BUILD_STATIC or LQL_BUILD_SHARED")
@@ -344,6 +323,7 @@ if(LQL_BUILD_LUA)
   include(LqlLuaSdk)
   set(lql_lua_sdk_definitions "$<$<STREQUAL:${liblql_VERSION},0.0.0>:LQL_ALLOW_UNVERSIONED_SDK>")
   lql_prepare_lua_runtime(LQL_LUA_SOURCE_DIR)
+  set(LQL_LUA_INCLUDE_DIR "${LQL_LUA_SOURCE_DIR}/src" CACHE INTERNAL "Headers from the prepared Lua runtime")
   # The pinned archive fixes the runtime source list at configure time.
   file(GLOB LQL_LUA_RUNTIME_SOURCES
     "${LQL_LUA_SOURCE_DIR}/src/*.c")
@@ -353,7 +333,7 @@ if(LQL_BUILD_LUA)
   add_library(lql_lua_runtime STATIC ${LQL_LUA_RUNTIME_SOURCES})
   set_target_properties(lql_lua_runtime PROPERTIES POSITION_INDEPENDENT_CODE ON)
   target_include_directories(lql_lua_runtime PUBLIC
-    "${LQL_LUA_SOURCE_DIR}/src")
+    "${LQL_LUA_INCLUDE_DIR}")
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_compile_definitions(lql_lua_runtime PRIVATE LUA_USE_LINUX)
   endif()
@@ -368,13 +348,13 @@ if(LQL_BUILD_LUA)
   target_link_libraries(lql_lua_core PRIVATE liblql::lql_shared)
   target_compile_definitions(lql_lua_core PRIVATE "${lql_lua_sdk_definitions}")
   target_include_directories(lql_lua_core SYSTEM PRIVATE
-    "${LQL_LUA_SOURCE_DIR}/src")
+    "${LQL_LUA_INCLUDE_DIR}")
   lql_configure_c89_target(lql_lua_core)
 
   add_executable(lql_lua_runner tools/lql_lua_runner.c)
   set_target_properties(lql_lua_runner PROPERTIES ENABLE_EXPORTS ON NO_SYSTEM_FROM_IMPORTED TRUE)
   target_include_directories(lql_lua_runner SYSTEM PRIVATE
-    "${LQL_LUA_SOURCE_DIR}/src")
+    "${LQL_LUA_INCLUDE_DIR}")
   target_link_libraries(lql_lua_runner PRIVATE lql_lua_runtime
     liblql::lql_shared)
   lql_configure_development_runtime(lql_lua_runner "$<TARGET_FILE_DIR:liblql::lql_shared>")
@@ -382,7 +362,7 @@ if(LQL_BUILD_LUA)
     add_executable(lql_lua_fault_test tests/lua_fault_test.c lua/lql_core.c)
     set_target_properties(lql_lua_fault_test PROPERTIES NO_SYSTEM_FROM_IMPORTED TRUE)
     target_include_directories(lql_lua_fault_test SYSTEM PRIVATE
-      "${LQL_LUA_SOURCE_DIR}/src")
+      "${LQL_LUA_INCLUDE_DIR}")
     target_link_libraries(lql_lua_fault_test PRIVATE lql_lua_runtime
       liblql::lql_shared)
     target_compile_definitions(lql_lua_fault_test PRIVATE "${lql_lua_sdk_definitions}")

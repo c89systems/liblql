@@ -26,32 +26,12 @@ fi
 version_header=$build_dir/generated/include/lql/version.h
 expected_version=$(sh scripts/print_release_version.sh)
 export LQL_VERSION_OVERRIDE="$expected_version"
-build_testing=OFF
-
-case "$target" in
-  arm64-apple-darwin) build_testing=ON ;;
-esac
-
 lql_check_package_scratch "$build_dir"
 lql_check_package_workspace "$package_stage"
 if [ "$scope" != selected ]; then
   sh scripts/deps.sh "$target" >/dev/null
 fi
-cmake --preset "$preset" \
-  -ULQL_VERSION_OVERRIDE \
-  -DBUILD_TESTING="$build_testing" \
-  -DLQL_BUILD_STATIC=ON \
-  -DLQL_BUILD_SHARED=ON \
-  -DLQL_BUILD_BINARY=ON \
-  -DLQL_BUILD_LUA=OFF \
-  -DLQL_BUILD_FUZZERS=OFF \
-  -DLQL_CLQL_STATIC=ON \
-  -DLQL_BUILD_DIRECT_PROBE=OFF \
-  -DLQL_INSTALL=ON \
-  -DCMAKE_INSTALL_BINDIR:PATH=bin \
-  -DCMAKE_INSTALL_LIBDIR:PATH=lib \
-  -DCMAKE_INSTALL_INCLUDEDIR:PATH=include \
-  -DCMAKE_INSTALL_DATADIR:PATH=share
+cmake --preset "$preset" -ULQL_VERSION_OVERRIDE
 cmake --build --preset "$preset"
 if [ ! -f "$version_header" ]; then
   printf 'package: missing generated version header: %s\n' "$version_header" >&2

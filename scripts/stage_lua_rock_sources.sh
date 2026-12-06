@@ -11,36 +11,17 @@ version=$2
 version_header=$3
 rockspec=$4
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-project=liblql
 
 sh "$root/scripts/remove_path.sh" "$stage"
-mkdir -p "$stage/lua/bin" "$stage/lua/lql" "$stage/include/lql" "$stage/docs"
-
-cp "$root/LICENSE" "$root/README.md" "$stage/"
-cp "$root/docs/liblql-self-contained-execution-spec.md" "$stage/docs/"
-cp "$root/liblql-dev-1.rockspec.in" "$stage/"
-cp "$root/lua/lql_core.c" "$stage/lua/"
-cp "$root/lua/lql_lifetime.h" "$root/lua/lql_callbacks.h" "$stage/lua/"
-cp "$root/lua/bin/lql.lua" "$stage/lua/bin/"
-cp "$root/lua/lql/init.lua" "$stage/lua/lql/"
-cp "$root/include/lql/lql.h" "$stage/include/lql/"
+set -- LICENSE README.md docs/liblql-self-contained-execution-spec.md \
+  liblql-dev-1.rockspec.in include/lql/lql.h lua/bin/lql.lua lua/lql_core.c \
+  lua/lql_lifetime.h lua/lql_callbacks.h lua/lql/init.lua
+for path do
+  mkdir -p "$(dirname -- "$stage/$path")"
+  cp "$root/$path" "$stage/$path"
+done
 cp "$version_header" "$stage/include/lql/version.h"
-cp "$rockspec" "$stage/$project-$version-1.rockspec"
+cp "$rockspec" "$stage/liblql-$version-1.rockspec"
 printf '%s\n' "$version" >"$stage/VERSION"
-{
-  printf '%s\n' \
-    LICENSE \
-    README.md \
-    VERSION \
-    RELEASE_MANIFEST \
-    docs/liblql-self-contained-execution-spec.md \
-    liblql-dev-1.rockspec.in \
-    include/lql/lql.h \
-    include/lql/version.h \
-    lua/bin/lql.lua \
-    lua/lql_core.c \
-    lua/lql_lifetime.h \
-    lua/lql_callbacks.h \
-    lua/lql/init.lua \
-    "$project-$version-1.rockspec"
-} | sort -u >"$stage/RELEASE_MANIFEST"
+printf '%s\n' "$@" VERSION RELEASE_MANIFEST include/lql/version.h \
+  "liblql-$version-1.rockspec" | LC_ALL=C sort >"$stage/RELEASE_MANIFEST"

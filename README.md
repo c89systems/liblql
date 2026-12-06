@@ -122,12 +122,8 @@ while deciding whether a positional argument is an input path.
 
 This repository follows the pkt.systems CMake lifecycle. Linux builds use only
 the pinned Bootlin GCC `stable-2026.08-1` collections selected by
-`cmake/cpkt-toolchain.cmake`; host Clang is only a development tool for
-`clang-format` and `clangd`. A caller may deliberately supply another
-toolchain only with `LIBLQL_TOOLCHAIN_OVERRIDE=1`; the configure output records
-that exception. The same override applies to `make lua-rock`: set `CC` (or
-`LQL_LUA_ROCK_CC`) alongside it to select the caller-supplied Lua module
-compiler.
+`cmake/cpkt-toolchain.cmake`. Host Clang serves `clang-format` and `clangd`.
+The same native Bootlin compiler builds the C library and the LuaRocks module.
 
 The lifecycle comes from [c89systems/cpkt](https://github.com/c89systems/cpkt),
 but liblql does not depend on the cpkt SDK. The helper collection in `scripts/`
@@ -233,7 +229,7 @@ make lifecycle-check
 make lifecycle-version-contract
 make toolchain-policy-check
 make development-runtime-check
-make finalize-slice
+make format-check
 make test
 make lua-cli-smoke
 make lua-cli-clql-parity
@@ -323,9 +319,8 @@ refreshes require prefix-relative installation directories and an ownership
 inventory in any nonempty destination. Keep the installation directories
 writable for refreshes. Create a managed SDK in a dedicated, empty prefix under
 `build/` or `.cache/`.
-`make lua-rock` uses the local SDK by default and reuses a runner that
-loads the selected SDK library. For another installation it prepares its own runner.
-An explicitly supplied `LQL_LUA_RUNNER` must match the selected SDK.
+`make lua-rock` verifies and installs the packaged source rock into
+`build/luarocks` using the prepared SDK and runner.
 
 ```sh
 make lua-rock
@@ -333,7 +328,6 @@ make lua-test
 make lua-cli-smoke
 make lua-cli-clql-parity
 make lua-cli-parity
-make lua-artifact-smoke
 ```
 
 The installed Lua CLI is `lql.lua`; it is a reference executable that imports

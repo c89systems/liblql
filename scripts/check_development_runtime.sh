@@ -2,16 +2,14 @@
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
-build_dir=${LQL_DEVELOPMENT_RUNTIME_BUILD_DIR:-$root/build/debug}
-lua_build_dir=${LQL_LUA_DEVELOPMENT_RUNTIME_BUILD_DIR:-$root/build/debug-lua}
-lua_sdk_prefix=${LQL_LUA_SDK_PREFIX:-$root/build/lua-sdk}
+build_dir=$root/build/debug
+lua_build_dir=$root/build/debug-lua
+lua_sdk_prefix=$root/build/lua-sdk
 resolver=$root/scripts/cpkt-toolchains.sh
 case "${1:-}" in
   '') ;;
   --lua-runner)
     build_dir=$root/build/release
-    lua_build_dir=$root/build/debug-lua
-    lua_sdk_prefix=$root/build/lua-sdk
     ;;
   *) printf 'development runtime: unknown option: %s\n' "$1" >&2; exit 1 ;;
 esac

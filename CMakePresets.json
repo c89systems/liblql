@@ -50,16 +50,28 @@
       "inherits": "base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "BUILD_TESTING": "ON",
-        "LQL_DIST_DIR": "${sourceDir}/dist"
+        "BUILD_TESTING": "ON"
       }
     },
     {
-      "name": "valgrind",
+      "name": "package-base",
+      "hidden": true,
       "inherits": "base",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug",
-        "BUILD_TESTING": "ON"
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": "OFF",
+        "LQL_BUILD_STATIC": "ON",
+        "LQL_BUILD_SHARED": "ON",
+        "LQL_BUILD_BINARY": "ON",
+        "LQL_BUILD_LUA": "OFF",
+        "LQL_BUILD_FUZZERS": "OFF",
+        "LQL_CLQL_STATIC": "ON",
+        "LQL_BUILD_DIRECT_PROBE": "OFF",
+        "LQL_INSTALL": "ON",
+        "CMAKE_INSTALL_BINDIR": { "type": "PATH", "value": "bin" },
+        "CMAKE_INSTALL_LIBDIR": { "type": "PATH", "value": "lib" },
+        "CMAKE_INSTALL_INCLUDEDIR": { "type": "PATH", "value": "include" },
+        "CMAKE_INSTALL_DATADIR": { "type": "PATH", "value": "share" }
       }
     },
     {
@@ -74,71 +86,52 @@
     },
     {
       "name": "x86_64-linux-gnu-release",
-      "inherits": "base",
+      "inherits": "package-base",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "LQL_DIST_DIR": "${sourceDir}/dist",
         "LQL_TARGET_ID": "x86_64-linux-gnu"
       }
     },
     {
       "name": "x86_64-linux-musl-release",
-      "inherits": "base",
+      "inherits": "package-base",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "LQL_DIST_DIR": "${sourceDir}/dist",
         "LQL_TARGET_ID": "x86_64-linux-musl"
       }
     },
     {
       "name": "aarch64-linux-gnu-release",
-      "inherits": "base",
+      "inherits": "package-base",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "LQL_DIST_DIR": "${sourceDir}/dist",
         "LQL_TARGET_ID": "aarch64-linux-gnu"
       }
     },
     {
       "name": "aarch64-linux-musl-release",
-      "inherits": "base",
+      "inherits": "package-base",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "LQL_DIST_DIR": "${sourceDir}/dist",
         "LQL_TARGET_ID": "aarch64-linux-musl"
       }
     },
     {
       "name": "armhf-linux-gnu-release",
-      "inherits": "base",
+      "inherits": "package-base",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "LQL_DIST_DIR": "${sourceDir}/dist",
         "LQL_TARGET_ID": "armhf-linux-gnu"
       }
     },
     {
       "name": "armhf-linux-musl-release",
-      "inherits": "base",
+      "inherits": "package-base",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "LQL_DIST_DIR": "${sourceDir}/dist",
         "LQL_TARGET_ID": "armhf-linux-musl"
       }
     },
     {
       "name": "arm64-apple-darwin-release",
-      "inherits": "base",
+      "inherits": "package-base",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "LQL_DIST_DIR": "${sourceDir}/dist",
         "LQL_TARGET_ID": "arm64-apple-darwin",
-        "BUILD_TESTING": "ON",
-        "LQL_BUILD_STATIC": "ON",
-        "LQL_BUILD_SHARED": "ON",
-        "LQL_BUILD_BINARY": "ON",
-        "LQL_CLQL_STATIC": "ON",
-        "LQL_BUILD_DIRECT_PROBE": "OFF"
+        "BUILD_TESTING": "ON"
       }
     }
   ],
@@ -162,10 +155,6 @@
     {
       "name": "release",
       "configurePreset": "release"
-    },
-    {
-      "name": "valgrind",
-      "configurePreset": "valgrind"
     },
     {
       "name": "fuzz",
@@ -227,11 +216,6 @@
       "inherits": "test-base",
       "configurePreset": "debug-lua",
       "filter": { "include": { "name": "^lql\\.lua\\." } }
-    },
-    {
-      "name": "valgrind",
-      "inherits": "test-base",
-      "configurePreset": "valgrind"
     }
   ]
 }

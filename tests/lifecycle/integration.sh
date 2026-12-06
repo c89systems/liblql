@@ -20,7 +20,7 @@ printf 'status=missing\n'
 RESOLVER
 chmod +x "$work/helpers with spaces/cpkt-toolchains.sh"
 for target in x86_64-linux-gnu aarch64-linux-musl; do
-  if env -u LIBLQL_TOOLCHAIN_OVERRIDE TEST_RESOLVER_LOG="$work/resolver.log" \
+  if env TEST_RESOLVER_LOG="$work/resolver.log" \
     cmake -S "$root" -B "$work/$target" -G Ninja \
       -DCMAKE_TOOLCHAIN_FILE="$root/cmake/cpkt-toolchain.cmake" \
       -DCPKT_LIFECYCLE_SCRIPTS_DIR="$work/helpers with spaces" \
@@ -31,7 +31,7 @@ for target in x86_64-linux-gnu aarch64-linux-musl; do
 done
 printf 'discover x86_64-linux-gnu\ndiscover aarch64-linux-musl\n' > "$work/expected.log"
 cmp "$work/expected.log" "$work/resolver.log" || fail 'configuration provisioned or selected wrong target'
-if env -u LIBLQL_TOOLCHAIN_OVERRIDE CPKT_TOOLCHAIN_CACHE="$work/missing-cache" \
+if env CPKT_TOOLCHAIN_CACHE="$work/missing-cache" \
   cmake -S "$root" -B "$work/missing" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$root/cmake/cpkt-toolchain.cmake" \
     > "$work/missing.log" 2>&1; then
@@ -110,10 +110,10 @@ printf '%s\n' "$*" >>"$TEST_RESOLVER_LOG"
 RESOLVER
 chmod +x "$work/checkout/scripts/cpkt-toolchains.sh"
 : >"$work/preparation.log"
-env -u LIBLQL_TOOLCHAIN_OVERRIDE CPKT_TOOLCHAIN_CACHE="$work/checkout/.cache/tools" \
+env CPKT_TOOLCHAIN_CACHE="$work/checkout/.cache/tools" \
   TEST_RESOLVER_LOG="$work/preparation.log" sh "$work/checkout/scripts/deps.sh" cross
 [[ $(cat "$work/preparation.log") == 'ensure all' ]] || fail 'cross preparation selected wrong tools'
-if env -u LIBLQL_TOOLCHAIN_OVERRIDE CPKT_TOOLCHAIN_CACHE="$work/global-cache" \
+if env CPKT_TOOLCHAIN_CACHE="$work/global-cache" \
   TEST_RESOLVER_LOG="$work/preparation.log" sh "$work/checkout/scripts/deps.sh" cross \
   >"$work/preparation-rejected.log" 2>&1; then
   fail 'cross preparation accepted a borrowed cache'

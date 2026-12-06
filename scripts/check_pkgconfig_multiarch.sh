@@ -3,34 +3,20 @@ set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 build_root=${LQL_PKGCONFIG_MULTIARCH_BUILD_DIR:-"$root/build/pkgconfig-multiarch"}
-toolchain_override=${LIBLQL_TOOLCHAIN_OVERRIDE:-}
-
+toolchain=$("$root/scripts/cpkt-toolchains.sh" discover x86_64-linux-gnu)
 toolchain_value() {
   printf '%s\n' "$toolchain" | sed -n "s/^$1=//p"
 }
 
-if [ "$toolchain_override" = "1" ]; then
-  build_root=$build_root/override
-  cc_name=${CC:-cc}
-  cc=$(command -v "$cc_name" 2>/dev/null || :)
-else
-  toolchain=$("$root/scripts/cpkt-toolchains.sh" discover x86_64-linux-gnu)
-  cc=$(toolchain_value cc)
-  sysroot=$(toolchain_value sysroot)
-  runtime_loader=$sysroot/lib/ld-linux-x86-64.so.2
-  runtime_dirs=$sysroot/lib:$sysroot/usr/lib
-  readelf_tool=$(toolchain_value readelf)
-fi
-if [ ! -x "$cc" ]; then
-  printf 'pkg-config multiarch: missing C compiler: %s\n' "${cc_name:-$cc}" >&2
+cc=$(toolchain_value cc)
+sysroot=$(toolchain_value sysroot)
+runtime_loader=$sysroot/lib/ld-linux-x86-64.so.2
+readelf_tool=$(toolchain_value readelf)
+if [ ! -x "$cc" ] || [ ! -f "$runtime_loader" ] || [ ! -x "$readelf_tool" ]; then
+  printf '%s\n' 'pkg-config multiarch: prepare the x86_64-linux-gnu Bootlin compiler and runtime' >&2
   exit 1
 fi
 cc=$(realpath -ms -- "$cc")
-if [ "$toolchain_override" != "1" ] && \
-   { [ -z "$runtime_loader" ] || [ -z "$runtime_dirs" ] || [ ! -x "$readelf_tool" ]; }; then
-  printf '%s\n' 'pkg-config multiarch: incomplete Bootlin runtime metadata' >&2
-  exit 1
-fi
 
 sh "$root/scripts/check_owned_path.sh" --no-symlinks "$build_root" "$root/build/tmp"
 build_root=$(realpath -m -- "$build_root")
@@ -132,49 +118,25 @@ SMOKE
       loader_libdir=$destdir$loader_libdir
       ;;
   esac
-  runtime_flags=
-  if [ "$toolchain_override" = "1" ]; then
-    runtime_flags="-Wl,-rpath,$loader_libdir"
-  else
-    runtime_flags="-Wl,--dynamic-linker=$runtime_loader"
-    old_ifs=$IFS
-    IFS=:
-    set -- $runtime_dirs
-    IFS=$old_ifs
-    for runtime_dir
-    do
-      runtime_flags="$runtime_flags -Wl,--disable-new-dtags -Wl,-rpath,$runtime_dir"
-    done
-    runtime_flags="$runtime_flags -Wl,--disable-new-dtags -Wl,-rpath,$loader_libdir"
+  printf '%s %s\n' "$cflags" "$libs" | xargs -x "$cc" "$consumer_dir/smoke.c" -o "$consumer_dir/smoke" \
+    "-Wl,--dynamic-linker=$runtime_loader" "-Wl,--disable-new-dtags" \
+    "-Wl,-rpath,$sysroot/lib" "-Wl,-rpath,$sysroot/usr/lib" "-Wl,-rpath,$loader_libdir"
+  if ! "$readelf_tool" -l "$consumer_dir/smoke" |
+    grep -F "Requesting program interpreter: $runtime_loader]" >/dev/null; then
+    printf 'pkg-config multiarch: consumer has wrong Bootlin interpreter: %s\n' "$consumer_dir/smoke" >&2
+    exit 1
   fi
-  "$cc" $cflags "$consumer_dir/smoke.c" $libs $runtime_flags \
-    -o "$consumer_dir/smoke"
-  if [ "$toolchain_override" != "1" ]; then
-    if ! "$readelf_tool" -l "$consumer_dir/smoke" | \
-      grep -F "Requesting program interpreter: $runtime_loader]" >/dev/null; then
-      printf 'pkg-config multiarch: consumer has wrong Bootlin interpreter: %s\n' \
-        "$consumer_dir/smoke" >&2
+  dynamic=$("$readelf_tool" -d "$consumer_dir/smoke")
+  if printf '%s\n' "$dynamic" | grep 'RUNPATH' >/dev/null; then
+    printf 'pkg-config multiarch: consumer uses RUNPATH: %s\n' "$consumer_dir/smoke" >&2
+    exit 1
+  fi
+  for runtime_dir in "$sysroot/lib" "$sysroot/usr/lib" "$loader_libdir"; do
+    if ! printf '%s\n' "$dynamic" | grep -F "$runtime_dir" >/dev/null; then
+      printf 'pkg-config multiarch: consumer is missing RPATH %s\n' "$runtime_dir" >&2
       exit 1
     fi
-    dynamic=$($readelf_tool -d "$consumer_dir/smoke")
-    if printf '%s\n' "$dynamic" | grep 'RUNPATH' >/dev/null; then
-      printf 'pkg-config multiarch: consumer uses RUNPATH: %s\n' \
-        "$consumer_dir/smoke" >&2
-      exit 1
-    fi
-    old_ifs=$IFS
-    IFS=:
-    set -- $runtime_dirs "$loader_libdir"
-    IFS=$old_ifs
-    for runtime_dir
-    do
-      if ! printf '%s\n' "$dynamic" | grep -F "$runtime_dir" >/dev/null; then
-        printf 'pkg-config multiarch: consumer is missing RPATH %s\n' \
-          "$runtime_dir" >&2
-        exit 1
-      fi
-    done
-  fi
+  done
   "$consumer_dir/smoke"
 
   printf 'pkg-config multiarch: %s consumer built from %s\n' "$name" "$pc_path"

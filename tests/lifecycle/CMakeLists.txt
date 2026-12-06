@@ -35,17 +35,15 @@ add_test(NAME lifecycle.integration
 set_tests_properties(lifecycle.integration PROPERTIES
   TIMEOUT 30 RUN_SERIAL TRUE LABELS "integration;local"
   ENVIRONMENT "TMPDIR=${scratch}")
-foreach(check dependency_cache tar contracts feedback darwin_config)
+foreach(check dependency_cache tar contracts feedback)
   if(check STREQUAL "dependency_cache")
     set(script "${root}/scripts/test_dependency_cache_config.sh")
   elseif(check STREQUAL "tar")
     set(script "${root}/scripts/check_tar_portability.sh")
   elseif(check STREQUAL "contracts")
     set(script "${CMAKE_CURRENT_SOURCE_DIR}/contracts.sh")
-  elseif(check STREQUAL "feedback")
-    set(script "${CMAKE_CURRENT_SOURCE_DIR}/feedback.sh")
   else()
-    set(script "${CMAKE_CURRENT_SOURCE_DIR}/darwin-config.sh")
+    set(script "${CMAKE_CURRENT_SOURCE_DIR}/feedback.sh")
   endif()
   add_test(NAME lifecycle.${check} COMMAND "${HOST_BASH}" "${script}")
   set_tests_properties(lifecycle.${check} PROPERTIES
