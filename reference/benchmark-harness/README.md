@@ -5,11 +5,9 @@ direct-execution rewrite. It defines deterministic fixture generation, selector
 rows, benchmark modes, warmup/steady-state submodes, Go/C order alternation,
 counter comparison, fixture SHA-256 checks, and root-array rejection.
 
-It is reference-only because its C and Lua invocations target deleted code. Do
-not restore those binaries or their implementation. Build a new harness that
-keeps the generator, case matrix, JSONL schema, and validation rules while
-calling the new direct receiver C runner.
+Its C and Lua invocations are retained as historical reference. Run
+`make direct-parity-matrix` and `make direct-perf-gate` from the repository root
+for the current C/Go checks.
 
-The required C/Go matrix is `--impl go,c --check --require go,c`; every row
-must be paired, have equal counters and fixture hash, and pass the `1.0x`
-speed gate in `reference/go-benchmark/cmd/benchvalidate`.
+The historical harness pairs C and Go with `--impl go,c --check --require go,c`.
+It checks counters, fixture hashes, and the `1.0x` speed gate on each paired row.

@@ -209,8 +209,9 @@ checks actual target architecture, exact public exports, shared/static installed
 consumers and a negative private-symbol consumer. Lua source rocks are built and
 run from their extracted bytes. Released Lua archives contain facade source and
 LuaRocks metadata; repository development helpers stay in the full source archive.
-`make release` requires the default branch, a clean tracked worktree, an exact
-lightweight version tag and a verified commit signature before it cleans outputs.
+`make release` requires the default branch, a clean worktree including
+untracked files, an exact lightweight version tag and a verified commit
+signature before it cleans outputs.
 Candidate `LQL_VERSION_OVERRIDE` settings must be unset for release. Version
 discovery uses tags only when this source tree owns the Git checkout; symbolic
 tags are ignored and multiple lightweight release tags fail. Extracted sources
@@ -246,9 +247,9 @@ untagged release-candidate builds, and otherwise `0.0.0`; `/VERSION` is used
 only by source archives outside git. `make prerelease` runs the shared release
 proof graph without cleaning first. `make release` runs the version contract
 first, then cleans generated state and runs the same proof graph.
-`make release-upload-list` prints `dist/liblql-<version>-CHECKSUMS` followed by
-the artifacts listed in that manifest. Release uploads use that manifest-derived
-list, not a `dist/` glob.
+`make release-upload-list` verifies the complete inventory and its checksums in
+`dist/`, then prints the manifest path followed by the paths of its verified
+artifacts. Use that list for release uploads.
 
 Each target produces two C artifacts. `liblql-<version>-<target>.tar.gz` is a
 library-only SDK containing headers, `liblql.a`, shared-library ABI files,
@@ -269,10 +270,11 @@ source releases use the exact lightweight `vX.Y.Z` tag as the package version;
 the current Linux shared library ABI generation is `0`, so ELF packages expose
 `liblql.so.0` through CMake `SOVERSION 0`.
 
-For CMake consumers, pass your minimum supported version to
-`find_package(liblql 0.4 CONFIG REQUIRED)` and link `liblql::lql_shared`
-or `liblql::lql_static`. Before 1.0, versioned discovery accepts that minor
-release line and newer patches within it. From 1.0, discovery accepts newer
+For CMake consumers targeting the 0.5 release line, use
+`find_package(liblql 0.5 CONFIG REQUIRED)` and link `liblql::lql_shared`
+or `liblql::lql_static`. Before 1.0, specify the minimum supported version
+within the minor line you want to use. For example, a 0.4 consumer still
+requests `0.4`, which accepts newer 0.4 patches. From 1.0, discovery accepts newer
 versions within the requested major line. The core library needs no
 third-party link dependencies. Both `pkg-config --libs liblql` and
 `pkg-config --static --libs liblql` supply the link flags.

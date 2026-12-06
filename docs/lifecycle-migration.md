@@ -109,8 +109,18 @@ repository.
 Future lifecycle gaps should be tracked as ordinary product or release work,
 not as unfinished migration items in this ledger.
 
-The current c89systems/cpkt alignment uses vendored lifecycle helpers without
-introducing a cpkt SDK dependency. Make owns the prerequisite graph and CTest
-runs the compiled CLI parity tests and host lifecycle fixtures. Required heap
-checks cannot skip missing inputs; source-rock builds, archive determinism,
-output ownership, target architecture and public-symbol boundaries are verified.
+## Release workflow in 0.5
+
+- Make owns the prerequisite graph and CTest runs the compiled CLI parity tests
+  and host lifecycle fixtures. The 128 KiB glibc Debug worker-stack checks cover
+  inherited and explicit sizes, guard faults, and Lua CLI child processes.
+  Native musl tests exercise the platform's own defaults.
+- Lua builds discover the public shared SDK through CMake Config mode. The
+  managed SDK is installed separately and shared by Lua development and
+  install smoke. CMake and pkg-config consumers verify relocated SDKs.
+- Native binary, standalone source and Lua, and selected-target rehearsals
+  each have dedicated output directories under `build/`. Selected runs
+  require prepared toolchains and a current native Lua SDK and runner.
+- The signed, tagged release builds from clean state and writes its full
+  artifact inventory to `dist/`. The upload list verifies exact filenames and
+  checksums, and includes both Darwin archives when osxcross is ready.
