@@ -178,7 +178,11 @@ for round in one two; do
   sh scripts/create_tar_gz.sh "$work/$round" "$work/$round.tar.gz" payload
   ln -s dist "$work/$round/output"
   export LQL_DIST_DIR="$work/$round/output"
+  mkdir "$work/$round/lua"
+  printf 'locally maintained\n' >"$work/$round/lua/rockpack"
   LQL_LUA_PACKAGE_BUILD_DIR="$work/$round/lua" sh scripts/package_lua.sh >"$work/$round.log" 2>&1
+  grep -Fxq 'locally maintained' "$work/$round/lua/rockpack" || fail 'Lua staging replaced an unrelated path'
+  [[ -z $(find "$work/$round/lua" -name 'run.*' -print -quit) ]] || fail 'Lua packaging left staging scratch'
   sh scripts/package-verify.sh checksums
  )
 done

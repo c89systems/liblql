@@ -9,6 +9,7 @@ mkdir -p "$fixture/cmake" "$fixture/scripts" "$work/bin"
 cp "$root/CMakePresets.json" "$fixture/"
 cp "$root/scripts/"{package.sh,package_output.sh,remove_path.sh} "$fixture/scripts/"
 : >"$fixture/cmake/cpkt-toolchain.cmake"
+printf '#!/bin/sh\necho 0.0.0\n' >"$fixture/scripts/print_release_version.sh"
 printf fixture >"$fixture/LICENSE"
 printf fixture >"$fixture/README.md"
 for script in deps.sh check_owned_path.sh; do
@@ -25,9 +26,14 @@ option(LQL_BUILD_SHARED "" ON)
 option(LQL_BUILD_BINARY "" ON)
 option(LQL_CLQL_STATIC "" OFF)
 option(LQL_BUILD_DIRECT_PROBE "" ON)
+set(LQL_VERSION_OVERRIDE "0.0.0" CACHE STRING "")
+set(version "${LQL_VERSION_OVERRIDE}")
+if(DEFINED ENV{FIXTURE_WRONG_HEADER})
+  set(version "$ENV{FIXTURE_WRONG_HEADER}")
+endif()
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated/include/lql")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/include/lql/version.h"
-  "#define LQL_VERSION \"0.0.0\"\n")
+  "#define LQL_VERSION \"${version}\"\n")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/clql" "fixture")
 PROJECT
 export REAL_CMAKE PACKAGE_TRACE=$work/package.trace
@@ -81,6 +87,7 @@ cmake --preset "$preset" >"$work/configure.log" 2>&1
 check_cache
 poison_cache
 cmake --preset "$preset" \
+  -DLQL_VERSION_OVERRIDE=0.4.1 \
   -DCMAKE_INSTALL_BINDIR:PATH="$fixture/build/elsewhere" \
   -DCMAKE_INSTALL_LIBDIR:PATH="$fixture/build/elsewhere" \
   -DCMAKE_INSTALL_INCLUDEDIR:PATH="$fixture/build/elsewhere" \
@@ -94,6 +101,7 @@ CMAKE_INSTALL_MODE=ABS_SYMLINK DESTDIR="$work/elsewhere" \
 cmp -s "$PACKAGE_TRACE" <(printf 'build\nSDK\nCLI\n') ||
   fail 'Darwin SDK and CLI did not share one prepared build'
 check_cache
+grep -Fxq 'LQL_VERSION_OVERRIDE:STRING=0.0.0' "$cache" || fail 'packaging retained a stale candidate version'
 for entry in BINDIR:bin LIBDIR:lib INCLUDEDIR:include DATADIR:share; do
   grep -Fx "CMAKE_INSTALL_${entry%:*}:PATH=${entry#*:}" "$cache" >/dev/null ||
     fail "packaging retained an unsafe install destination for ${entry%:*}"
@@ -120,4 +128,15 @@ cmp -s "$PACKAGE_TRACE" <(printf 'build\nSDK\nCLI\n') ||
   fail 'binary SDK and CLI did not share one prepared build'
 grep -Fxq 'preserve this file' "$blocked_stage" || fail 'binary packaging replaced an unowned staging path'
 [[ -z $(find build/package-binary/stage -mindepth 1 -type d -print) ]] || fail 'binary packaging left staging scratch'
+before=$(sha256sum build/package-binary/liblql-* build/package-binary/clql-*)
+: >"$PACKAGE_TRACE"
+if FIXTURE_WRONG_HEADER=0.4.1 sh scripts/package.sh x86_64-linux-gnu binary sdk-and-cli \
+  >"$work/mismatch.log" 2>&1; then
+  fail 'binary packaging accepted a mismatched generated version'
+fi
+grep -Fq 'expected version 0.0.0' "$work/mismatch.log" || fail 'missing binary version mismatch diagnostic'
+grep -Fxq 'build' "$PACKAGE_TRACE" && [[ $(wc -l <"$PACKAGE_TRACE") == 1 ]] ||
+  fail 'binary packaging staged artifacts from a mismatched build'
+[[ $(sha256sum build/package-binary/liblql-* build/package-binary/clql-*) == "$before" ]] ||
+  fail 'binary packaging changed archives after a version mismatch'
 printf 'Binary packaging: a checkout alias can stage both native archives in fresh scratch\n'

@@ -158,11 +158,6 @@ expect_release_candidate_artifacts() {
       fail "Lua artifact did not use override version $expected: $path"
     fi
   done
-  for producer in package-source-version package-lua-version; do
-    if [ -e "build/$producer/CMakeCache.txt" ]; then
-      fail 'source packaging configured a compiler'
-    fi
-  done
   remove_path build/lifecycle-version-contract-lua-extract
   mkdir -p build/lifecycle-version-contract-lua-extract
   tar -xzf "$artifact_dist/liblql-lua-$expected.tar.gz" \
@@ -171,6 +166,10 @@ expect_release_candidate_artifacts() {
     "build/lifecycle-version-contract-lua-extract/liblql-lua-$expected/VERSION")
   if [ "$lua_version" != "$expected" ]; then
     fail "Lua source VERSION is $lua_version, expected $expected"
+  fi
+  if ! grep -Fxq "#define LQL_VERSION \"$expected\"" \
+    "build/lifecycle-version-contract-lua-extract/liblql-lua-$expected/include/lql/version.h"; then
+    fail 'Lua archive header and VERSION disagree'
   fi
 }
 

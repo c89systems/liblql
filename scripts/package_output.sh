@@ -3,10 +3,8 @@
 lql_linux_release_targets='x86_64-linux-gnu x86_64-linux-musl aarch64-linux-gnu aarch64-linux-musl armhf-linux-gnu armhf-linux-musl'
 lql_darwin_release_target=arm64-apple-darwin
 lql_source_stage=${LQL_SOURCE_PACKAGE_BUILD_DIR:-build/package-source}
-lql_source_version_stage=build/package-source-version
 lql_source_rehearsal=${LQL_SOURCE_REHEARSAL_DIR:-build/package-source-rehearsal}
 lql_lua_stage=${LQL_LUA_PACKAGE_BUILD_DIR:-build/package-lua}
-lql_lua_version_stage=build/package-lua-version
 lql_lua_rehearsal=${LQL_LUA_REHEARSAL_DIR:-build/package-lua-rehearsal}
 
 # Select the output contract before a packager prepares tools or stages files.
@@ -69,6 +67,7 @@ lql_package_output() {
     *) printf 'package: unknown output scope: %s\n' "$1" >&2; return 1 ;;
   esac
   sh "$root/scripts/check_owned_path.sh" "$dist_dir" || return 1
+  lql_check_package_lua_workspaces "$dist_dir" || return 1
   lql_check_package_directory "$dist_dir"
 }
 
@@ -77,6 +76,18 @@ lql_paths_overlap() {
   case "$2/" in "$1/"*) return 0 ;; esac
   return 1
 }
+
+lql_check_package_lua_workspaces() (
+  sdk=$(realpath -m -- "$root/build/lua-sdk") || exit 1
+  runner=$(realpath -m -- "$root/build/debug-lua") || exit 1
+  for path do
+    workspace=$(realpath -m -- "$path") || exit 1
+    if lql_paths_overlap "$workspace" "$sdk" || lql_paths_overlap "$workspace" "$runner"; then
+      printf 'package: path overlaps a native Lua workspace: %s\n' "$path" >&2
+      exit 1
+    fi
+  done
+)
 
 lql_release_artifact_names() (
   version=$1
@@ -238,6 +249,7 @@ lql_check_package_directory() (
 lql_check_package_workspace() (
   workspace=$(realpath -m -- "$1")
   sh "$root/scripts/check_owned_path.sh" --no-symlinks "$1" || exit 1
+  lql_check_package_lua_workspaces "$workspace" || exit 1
   lql_check_package_directory "$workspace" || exit 1
   if [ -d "$workspace" ]; then
     existing_manifest=$(find "$workspace" \
@@ -251,14 +263,14 @@ lql_check_package_workspace() (
 )
 
 lql_check_package_verification_workspace() (
-  verify_dir=${LQL_PACKAGE_VERIFY_DIR:-build/package-verify}
-  lql_check_package_scratch "$verify_dir" || exit 1
-  lql_check_package_workspace "$verify_dir"
+  lql_check_package_staging "${LQL_PACKAGE_VERIFY_DIR:-build/package-verify}"
 )
 
-lql_reset_package_workspace() {
-  lql_check_package_workspace "$1" || return 1
-  sh "$root/scripts/remove_path.sh" "$1"
+lql_check_package_staging() {
+  lql_check_package_scratch "$@" || return 1
+  for workspace do
+    lql_check_package_workspace "$workspace" || return 1
+  done
 }
 
 lql_rehearsal_owns() {

@@ -25,6 +25,7 @@ if [ "$checksum_suffix" = BINARY-SHA256 ]; then
   checksum_mode=reset
 fi
 version_header=$build_dir/generated/include/lql/version.h
+expected_version=$(sh scripts/print_release_version.sh)
 build_testing=OFF
 
 case "$target" in
@@ -37,6 +38,7 @@ if [ "$products" != cli ]; then
     sh scripts/deps.sh "$target" >/dev/null
   fi
   cmake --preset "$preset" \
+    -DLQL_VERSION_OVERRIDE="$expected_version" \
     -DBUILD_TESTING="$build_testing" \
     -DLQL_BUILD_STATIC=ON \
     -DLQL_BUILD_SHARED=ON \
@@ -57,8 +59,8 @@ if [ ! -f "$version_header" ]; then
   exit 1
 fi
 version=$(sed -n 's/^#define LQL_VERSION "\(.*\)"/\1/p' "$version_header")
-if [ -z "$version" ]; then
-  printf 'package: unable to resolve version from %s\n' "$version_header" >&2
+if [ "$version" != "$expected_version" ]; then
+  printf 'package: expected version %s in %s, got %s\n' "$expected_version" "$version_header" "$version" >&2
   exit 1
 fi
 

@@ -8,35 +8,16 @@ project=liblql
 . scripts/package_output.sh
 checksum_mode=${LQL_PACKAGE_CHECKSUM_MODE:-reset}
 lql_source_package_output "$lql_source_rehearsal" source "${1:-release}"
-build_dir=$lql_source_stage
-version_build=$lql_source_version_stage
-lql_check_package_scratch "$build_dir" "$version_build"
+lql_check_package_staging "$lql_source_stage"
 if [ "$check_only" = 1 ]; then
   lql_check_package_verification_workspace
   exit 0
 fi
-version_header=$version_build/generated/include/lql/version.h
-
-lql_reset_package_workspace "$version_build"
-cmake -DLQL_VERSION_HEADER="$version_header" \
-  -P cmake/PrintLqlVersion.cmake >/dev/null
-
-if [ ! -f "$version_header" ]; then
-  printf 'package source: missing generated version header: %s\n' "$version_header" >&2
-  exit 1
-fi
-version=$(sed -n 's/^#define LQL_VERSION "\(.*\)"/\1/p' "$version_header")
-if [ -z "$version" ]; then
-  printf 'package source: unable to resolve version from %s\n' "$version_header" >&2
-  exit 1
-fi
-
+version=$(sh scripts/print_release_version.sh)
 root_name=$project-$version
-stage=$build_dir/$root_name
 archive=$dist_dir/$root_name.tar.gz
 checksums=$dist_dir/$project-$version-$checksum_suffix
 lql_check_package_destinations "$archive" "$checksums"
-manifest_tmp=$build_dir/source-files.txt
 
 git_root=$(git rev-parse --show-toplevel 2>/dev/null) || git_root=
 if [ -n "$git_root" ]; then
@@ -59,8 +40,12 @@ elif [ ! -f VERSION ] || [ ! -f RELEASE_MANIFEST ]; then
   exit 1
 fi
 
-lql_reset_package_workspace "$stage"
-mkdir -p "$stage" "$dist_dir" "$build_dir"
+mkdir -p "$lql_source_stage" "$dist_dir"
+package_stage=$(mktemp -d "$lql_source_stage/run.XXXXXXXX")
+trap 'sh scripts/remove_path.sh "$package_stage"' EXIT
+stage=$package_stage/$root_name
+manifest_tmp=$package_stage/source-files.txt
+mkdir "$stage"
 
 if [ "$git_root" = "$(pwd -P)" ]; then
   git ls-files --cached --modified
@@ -89,7 +74,6 @@ printf '%s\n' "$version" >"$stage/VERSION"
   printf '%s\n' VERSION RELEASE_MANIFEST
 } | sort -u >"$stage/RELEASE_MANIFEST"
 
-package_stage=$build_dir
 lql_write_package "$archive" "$checksums" "$root_name" "$checksum_mode"
 
 printf 'package source: wrote %s\n' "$archive"

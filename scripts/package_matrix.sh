@@ -19,9 +19,9 @@ lql_check_matrix_output
 # Resolve output and validate the staging inputs before starting any producer.
 export LQL_DIST_DIR="$release_dir"
 lql_check_package_workspace "$package_stage"
-lql_check_package_scratch "$lql_source_stage" "$lql_source_version_stage" \
-  "$lql_lua_stage" "$lql_lua_version_stage"
+lql_check_package_staging "$lql_source_stage" "$lql_lua_stage"
 lql_check_package_verification_workspace
+version=$(sh scripts/print_release_version.sh)
 linux_targets=$lql_linux_release_targets
 targets=${LQL_RELEASE_TARGETS:-$linux_targets}
 darwin=$lql_darwin_release_target
@@ -56,7 +56,6 @@ require_toolchain() {
 }
 
 if [ "$scope" = selected ]; then
-  version=$(sh scripts/print_release_version.sh)
   lql_check_lua_package_prerequisites "$root" "$version"
   for target do
     require_toolchain "$target"
@@ -76,6 +75,7 @@ for target do
 done
 [ "$check_only" != 1 ] || exit 0
 
+export LQL_VERSION_OVERRIDE="$version"
 mode=reset
 for target do
   printf 'package matrix: building %s\n' "$target"
