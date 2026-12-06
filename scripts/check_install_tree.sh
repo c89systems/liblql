@@ -77,7 +77,7 @@ SMOKE
 cat >"$work/cmake/CMakeLists.txt" <<'CMAKE'
 cmake_minimum_required(VERSION 3.20)
 project(liblql_cmake_consumer C)
-find_package(liblql REQUIRED)
+find_package(liblql REQUIRED PATHS "${LQL_SMOKE_PREFIX}" NO_DEFAULT_PATH)
 if(NOT liblql_CONFIG STREQUAL "${LQL_SMOKE_PREFIX}/lib/cmake/liblql/liblqlConfig.cmake")
   message(FATAL_ERROR "Unversioned SDK discovery selected an unexpected config: ${liblql_CONFIG}")
 endif()
@@ -119,7 +119,6 @@ CMAKE
 
 cmake -S "$work/cmake" -B "$work/cmake-build" -G Ninja \
   -DCMAKE_C_COMPILER="$cc" \
-  -DCMAKE_PREFIX_PATH="$prefix_abs" \
   -DLQL_SMOKE_DYNAMIC_LOADER="$runtime_loader" \
   -DLQL_SMOKE_RUNTIME_DIRS="$runtime_dirs" \
   -DLQL_SMOKE_PREFIX="$prefix_abs" \
