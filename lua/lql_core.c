@@ -6,6 +6,7 @@
 #endif
 
 #include <lql/lql.h>
+#include <lql/version.h>
 
 #include <lauxlib.h>
 #include <lua.h>
@@ -14,8 +15,17 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if LUA_VERSION_NUM != 505
-#error "liblql Lua bindings support Lua 5.5 only"
+#if !defined(LUA_VERSION_RELEASE_NUM) || LUA_VERSION_RELEASE_NUM < 50501
+#error "liblql Lua bindings require Lua 5.5.1 or newer"
+#endif
+
+#if LQL_VERSION_MAJOR == 0 &&                                                  \
+    (LQL_VERSION_MINOR < 4 ||                                                  \
+     (LQL_VERSION_MINOR == 4 && LQL_VERSION_PATCH < 1))
+#if !defined(LQL_ALLOW_UNVERSIONED_SDK) || LQL_VERSION_MINOR != 0 ||           \
+    LQL_VERSION_PATCH != 0
+#error "liblql Lua bindings require liblql SDK 0.4.1 or newer"
+#endif
 #endif
 
 #define LUA_LQL_CLIENT "lql.client"

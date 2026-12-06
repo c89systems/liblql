@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 project(liblql_sdk_version_fixture LANGUAGES NONE)
 
 include(CMakePackageConfigHelpers)
+include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/LqlSdkVersion.cmake")
 find_program(CMAKE_READELF NAMES readelf REQUIRED)
 set(CMAKE_INSTALL_LIBDIR lib)
 set(LQL_LUA_SDK_PREFIX "${CMAKE_CURRENT_BINARY_DIR}/sdk")
@@ -20,12 +21,13 @@ configure_package_config_file(
 if(NOT DEFINED LQL_FIXTURE_VERSION_METADATA)
   set(LQL_FIXTURE_VERSION_METADATA "${LQL_FIXTURE_SDK_VERSION}")
 endif()
-if(NOT DEFINED LQL_FIXTURE_VERSION_COMPATIBILITY)
-  set(LQL_FIXTURE_VERSION_COMPATIBILITY SameMinorVersion)
+set(version_file "${LQL_LUA_SDK_PREFIX}/lib/cmake/liblql/liblqlConfigVersion.cmake")
+if(DEFINED LQL_FIXTURE_VERSION_COMPATIBILITY)
+  write_basic_package_version_file("${version_file}"
+    VERSION "${LQL_FIXTURE_VERSION_METADATA}" COMPATIBILITY "${LQL_FIXTURE_VERSION_COMPATIBILITY}")
+else()
+  lql_write_sdk_version_file("${version_file}" "${LQL_FIXTURE_VERSION_METADATA}")
 endif()
-write_basic_package_version_file(
-  "${LQL_LUA_SDK_PREFIX}/lib/cmake/liblql/liblqlConfigVersion.cmake"
-  VERSION "${LQL_FIXTURE_VERSION_METADATA}" COMPATIBILITY "${LQL_FIXTURE_VERSION_COMPATIBILITY}")
 
 set(LQL_RESOLVED_VERSION "${LQL_FIXTURE_CONSUMER_VERSION}")
 if(LQL_FIXTURE_SEARCH_PATH)

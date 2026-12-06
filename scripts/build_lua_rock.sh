@@ -89,11 +89,7 @@ cp "$root/lua/lql_lifetime.h" "$root/lua/lql_callbacks.h" "$source_dir/lua/"
 cp "$root/lua/bin/lql.lua" "$source_dir/lua/bin/"
 cp "$root/lua/lql/init.lua" "$source_dir/lua/lql/"
 rockspec=$rockspec_dir/liblql-$version-1.rockspec
-sed \
-  -e "s|@LQL_ROCK_VERSION@|$version-1|g" \
-  -e "s|@LQL_ROCK_SOURCE_URL@|.|g" \
-  -e "s|@LQL_ROCK_SOURCE_DIR@|$source_dir|g" \
-  "$root/liblql-dev-1.rockspec.in" >"$rockspec"
+sh "$root/scripts/render_release_rockspec.sh" "$version" . "$source_dir" "$rockspec"
 
 (
   cd "$source_dir"

@@ -205,41 +205,32 @@ check_sdk_version() {
     -DLQL_FIXTURE_SDK="$root/build/lua-sdk" -DLQL_FIXTURE_SDK_VERSION="$sdk_version" \
     -DLQL_FIXTURE_CONSUMER_VERSION="$consumer" "$@"
 }
-for pair in 0.0.0/0.0.0 0.0.0/0.4.1 0.0.0/0.4.2 0.5.0/0.5.0; do
+for pair in 0.0.0/0.0.0 0.0.0/0.4.1 0.6.1/0.4.1 0.6.1/0.4.2 0.6.1/0.7.0; do
   check_sdk_version "${pair%/*}" "${pair#*/}" >"$work/versions.log" 2>&1 || {
     cat "$work/versions.log"; fail "compatible consumer/SDK versions $pair rejected";
   }
 done
-if check_sdk_version 0.0.0 0.4.0 >"$work/older.log" 2>&1; then
-  fail 'accepted SDK below compatibility floor'
-fi
-grep -Fq '0.4.1...<0.5.0' "$work/older.log" || {
-  cat "$work/older.log"; fail 'older SDK failure did not come from the compatibility check';
-}
-for pair in 0.4.1/0.4.2 1.2.0/1.3.0; do
-  check_sdk_version "${pair%/*}" "${pair#*/}" -DLQL_FIXTURE_VERSION_COMPATIBILITY=SameMajorVersion \
-    >"$work/old-version-format.log" 2>&1 || {
-    cat "$work/old-version-format.log"; fail "compatible older SDK version file rejected for $pair";
-  }
-done
-for pair in 0.3.0/0.4.1 0.0.0/0.5.0; do
-  if check_sdk_version "${pair%/*}" "${pair#*/}" -DLQL_FIXTURE_VERSION_COMPATIBILITY=SameMajorVersion \
-    >"$work/old-version-format.log" 2>&1; then
-    fail "accepted incompatible pre-1.0 SDK with older CMake metadata: $pair"
+for pair in 0.0.0/0.4.0 0.6.1/0.4.0 0.6.1/0.0.0; do
+  if check_sdk_version "${pair%/*}" "${pair#*/}" >"$work/older.log" 2>&1; then
+    fail "accepted SDK below compatibility floor: $pair"
   fi
-  grep -Fq 'requested version range' "$work/old-version-format.log" || {
-    cat "$work/old-version-format.log"; fail 'missing incompatible SDK release line diagnostic';
+  grep -Eq 'required minimum 0\.4\.1|requested version "0\.4\.1"' "$work/older.log" || {
+    cat "$work/older.log"; fail 'older SDK failure did not come from the compatibility check';
   }
 done
+check_sdk_version 0.6.1 0.4.1 -DLQL_FIXTURE_VERSION_COMPATIBILITY=SameMajorVersion \
+  >"$work/published-version-format.log" 2>&1 || {
+  cat "$work/published-version-format.log"; fail 'published SDK version metadata rejected at the floor';
+}
 for search_path in OFF ON; do
-  if check_sdk_version 0.4.1 0.5.0 -DLQL_FIXTURE_VERSION_METADATA=0.4.1 \
+  if check_sdk_version 0.6.1 0.7.0 -DLQL_FIXTURE_VERSION_METADATA=0.4.1 \
     -DLQL_FIXTURE_SEARCH_PATH="$search_path" >"$work/version-mismatch.log" 2>&1; then
     fail 'accepted incompatible SDK with different CMake version metadata'
   fi
   grep -Fq 'version metadata does not match the package config' "$work/version-mismatch.log" || {
     cat "$work/version-mismatch.log"; fail 'missing mismatched SDK version diagnostic';
   }
-  if check_sdk_version 0.4.2 0.4.2 -DLQL_FIXTURE_HEADER_VERSION=0.5.0 \
+  if check_sdk_version 0.6.1 0.4.2 -DLQL_FIXTURE_HEADER_VERSION=0.7.0 \
     -DLQL_FIXTURE_SEARCH_PATH="$search_path" >"$work/header-mismatch.log" 2>&1; then
     fail 'accepted SDK with a mismatched public version header'
   fi
@@ -247,6 +238,51 @@ for search_path in OFF ON; do
     cat "$work/header-mismatch.log"; fail 'missing mismatched SDK header diagnostic';
   }
 done
+
+# Use the real headers and compiler to verify the LuaRocks native build floors.
+headers=$work/compiler-headers
+mkdir -p "$headers/lua" "$headers/lql"
+lua_headers=$root/build/debug-lua/lua-5.5.1/src
+sdk_headers=$root/build/lua-sdk/include
+cp "$lua_headers/lauxlib.h" "$lua_headers/luaconf.h" "$headers/lua/"
+cc=$(sed -n 's/^CMAKE_C_COMPILER:[^=]*=//p' "$root/build/debug-lua/CMakeCache.txt")
+check_compile_floor() {
+  "$cc" -fsyntax-only -I"$headers" -I"$sdk_headers" -I"$headers/lua" "$@" "$root/lua/lql_core.c"
+}
+set_compile_versions() {
+  local minor=$1 patch=$2 lua_patch=$3
+  sed -E \
+    -e "s/^#define LQL_VERSION .*/#define LQL_VERSION \"0.$minor.$patch\"/" \
+    -e 's/^#define LQL_VERSION_MAJOR .*/#define LQL_VERSION_MAJOR 0/' \
+    -e "s/^#define LQL_VERSION_MINOR .*/#define LQL_VERSION_MINOR $minor/" \
+    -e "s/^#define LQL_VERSION_PATCH .*/#define LQL_VERSION_PATCH $patch/" \
+    "$sdk_headers/lql/version.h" >"$headers/lql/version.h"
+  sed -E "s/^(#define LUA_VERSION_RELEASE_N[[:space:]]+)[0-9]+$/\1$lua_patch/" \
+    "$lua_headers/lua.h" >"$headers/lua/lua.h"
+}
+for versions in '4 1 1' '7 0 2'; do
+  read -r minor patch lua_patch <<<"$versions"
+  set_compile_versions "$minor" "$patch" "$lua_patch"
+  check_compile_floor >"$work/compile-floor.log" 2>&1 ||
+    { cat "$work/compile-floor.log"; fail "failed to build at compatible SDK/Lua versions $versions"; }
+done
+set_compile_versions 4 0 1
+if check_compile_floor >"$work/compile-floor.log" 2>&1; then
+  fail 'Lua source compiled with SDK headers below the minimum'
+fi
+grep -Fq 'require liblql SDK 0.4.1 or newer' "$work/compile-floor.log"
+set_compile_versions 4 1 0
+if check_compile_floor >"$work/compile-floor.log" 2>&1; then
+  fail 'Lua source compiled with Lua headers below the minimum'
+fi
+grep -Fq 'require Lua 5.5.1 or newer' "$work/compile-floor.log"
+set_compile_versions 0 0 1
+if check_compile_floor >"$work/compile-floor.log" 2>&1; then
+  fail 'a versioned Lua build compiled with an unversioned SDK'
+fi
+grep -Fq 'require liblql SDK 0.4.1 or newer' "$work/compile-floor.log"
+check_compile_floor -DLQL_ALLOW_UNVERSIONED_SDK >"$work/compile-floor.log" 2>&1 ||
+  { cat "$work/compile-floor.log"; fail 'development build rejected the development SDK'; }
 
 mkdir "$work/empty"
 if cmake -S "$root" -B "$work/runner" \

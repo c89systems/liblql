@@ -15,7 +15,10 @@ if [ ! -f "$prefix/include/lql/lql.h" ] ||
 fi
 version=$(sed -n 's/^#define LQL_VERSION "\(.*\)"/\1/p' "$prefix/include/lql/version.h")
 [ -n "$version" ]
-baseline=${version%.*}
+baseline=0.4.1
+if [ "$version" = 0.0.0 ]; then
+  baseline=$version
+fi
 export PKG_CONFIG_PATH=
 export PKG_CONFIG_LIBDIR="$prefix_abs/lib/pkgconfig"
 export PKG_CONFIG_SYSROOT_DIR=
@@ -74,6 +77,10 @@ SMOKE
 cat >"$work/cmake/CMakeLists.txt" <<'CMAKE'
 cmake_minimum_required(VERSION 3.20)
 project(liblql_cmake_consumer C)
+find_package(liblql REQUIRED)
+if(NOT liblql_CONFIG STREQUAL "${LQL_SMOKE_PREFIX}/lib/cmake/liblql/liblqlConfig.cmake")
+  message(FATAL_ERROR "Unversioned SDK discovery selected an unexpected config: ${liblql_CONFIG}")
+endif()
 find_package(liblql "${LQL_SMOKE_BASELINE}" CONFIG REQUIRED
   PATHS "${LQL_SMOKE_PREFIX}" NO_DEFAULT_PATH)
 if(NOT liblql_VERSION STREQUAL LQL_SMOKE_VERSION)
@@ -112,6 +119,7 @@ CMAKE
 
 cmake -S "$work/cmake" -B "$work/cmake-build" -G Ninja \
   -DCMAKE_C_COMPILER="$cc" \
+  -DCMAKE_PREFIX_PATH="$prefix_abs" \
   -DLQL_SMOKE_DYNAMIC_LOADER="$runtime_loader" \
   -DLQL_SMOKE_RUNTIME_DIRS="$runtime_dirs" \
   -DLQL_SMOKE_PREFIX="$prefix_abs" \
@@ -133,22 +141,35 @@ foreach(version IN LISTS REJECT_VERSIONS)
 endforeach()
 CMAKE
 patch=${version##*.}
-future=$baseline.$((patch + 1))
-major=${baseline%.*}
-minor=${baseline#*.}
-reject_versions="$future;$((major + 1)).0"
-if [ "$major" -eq 0 ] && [ "$minor" -gt 0 ]; then
-  reject_versions="$reject_versions;0.$((minor - 1))"
+future=${version%.*}.$((patch + 1))
+reject_versions=$future
+if [ "$version" != 0.0.0 ]; then
+  reject_versions="$reject_versions;0.4.0"
 fi
 cmake -S "$work/incompatible" -B "$work/incompatible-build" -G Ninja \
   -DCMAKE_C_COMPILER="$cc" -DSDK_PREFIX="$prefix_abs" \
   -DREJECT_VERSIONS="$reject_versions" >/dev/null
 
 test "$(pkg-config --modversion liblql)" = "$version"
-pkg-config --exists "liblql >= $baseline"
+pkg-config --exists liblql
+pkg-config --static --exists liblql
+test -z "$(pkg-config --print-requires liblql)"
+test -z "$(pkg-config --print-requires-private liblql)"
 if pkg-config --exists "liblql >= $future"; then
   printf 'install-tree check: pkg-config accepted a future SDK version %s\n' "$future" >&2
   exit 1
+fi
+if [ "$version" != 0.0.0 ]; then
+  below_floor=$work/pkgconfig/below-floor
+  mkdir "$below_floor"
+  sed 's/^Version: .*/Version: 0.4.0/' "$prefix_abs/lib/pkgconfig/liblql.pc" \
+    >"$below_floor/liblql.pc"
+  test "$(PKG_CONFIG_LIBDIR=$below_floor pkg-config --modversion liblql)" = 0.4.0
+  if PKG_CONFIG_LIBDIR=$below_floor pkg-config --exists "liblql >= $baseline" ||
+     PKG_CONFIG_LIBDIR=$below_floor pkg-config --static --exists "liblql >= $baseline"; then
+    printf 'install-tree check: pkg-config accepted an SDK below %s\n' "$baseline" >&2
+    exit 1
+  fi
 fi
 compile_pkg_config_consumer() (
   source_file=$1

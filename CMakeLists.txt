@@ -88,6 +88,7 @@ endif()
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(LqlDependencyCache)
 include(LqlVersion)
+include(LqlSdkVersion)
 include(LqlDevelopmentRuntime)
 include(LqlLuaRuntime)
 
@@ -170,15 +171,9 @@ configure_file(cmake/liblql.pc.in
 configure_package_config_file(cmake/liblqlConfig.cmake.in
   "${CMAKE_CURRENT_BINARY_DIR}/liblqlConfig.cmake"
   INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/liblql")
-if(LQL_VERSION_MAJOR EQUAL 0)
-  set(LQL_CMAKE_VERSION_COMPATIBILITY SameMinorVersion)
-else()
-  set(LQL_CMAKE_VERSION_COMPATIBILITY SameMajorVersion)
-endif()
-write_basic_package_version_file(
+lql_write_sdk_version_file(
   "${CMAKE_CURRENT_BINARY_DIR}/liblqlConfigVersion.cmake"
-  VERSION "${LQL_RESOLVED_VERSION}"
-  COMPATIBILITY "${LQL_CMAKE_VERSION_COMPATIBILITY}")
+  "${LQL_RESOLVED_VERSION}")
 
 add_library(lql_common OBJECT
   src/lql.c
@@ -347,6 +342,7 @@ endif()
 
 if(LQL_BUILD_LUA)
   include(LqlLuaSdk)
+  set(lql_lua_sdk_definitions "$<$<STREQUAL:${liblql_VERSION},0.0.0>:LQL_ALLOW_UNVERSIONED_SDK>")
   lql_prepare_lua_runtime(LQL_LUA_SOURCE_DIR)
   # The pinned archive fixes the runtime source list at configure time.
   file(GLOB LQL_LUA_RUNTIME_SOURCES
@@ -370,6 +366,7 @@ if(LQL_BUILD_LUA)
     SKIP_BUILD_RPATH TRUE
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/lua/lql")
   target_link_libraries(lql_lua_core PRIVATE liblql::lql_shared)
+  target_compile_definitions(lql_lua_core PRIVATE "${lql_lua_sdk_definitions}")
   target_include_directories(lql_lua_core SYSTEM PRIVATE
     "${LQL_LUA_SOURCE_DIR}/src")
   lql_configure_c89_target(lql_lua_core)
@@ -388,6 +385,7 @@ if(LQL_BUILD_LUA)
       "${LQL_LUA_SOURCE_DIR}/src")
     target_link_libraries(lql_lua_fault_test PRIVATE lql_lua_runtime
       liblql::lql_shared)
+    target_compile_definitions(lql_lua_fault_test PRIVATE "${lql_lua_sdk_definitions}")
     lql_configure_c89_target(lql_lua_fault_test)
     lql_configure_development_runtime(lql_lua_fault_test "$<TARGET_FILE_DIR:liblql::lql_shared>")
     add_test(NAME lql.lua.faults COMMAND lql_lua_fault_test

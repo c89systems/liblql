@@ -271,20 +271,20 @@ source releases use the exact lightweight `vX.Y.Z` tag as the package version;
 the current Linux shared library ABI generation is `0`, so ELF packages expose
 `liblql.so.0` through CMake `SOVERSION 0`.
 
-For CMake consumers targeting the 0.5 release line, use
-`find_package(liblql 0.5 CONFIG REQUIRED)` and link `liblql::lql_shared`
-or `liblql::lql_static`. Before 1.0, specify the minimum supported version
-within the minor line you want to use. For example, a 0.4 consumer still
-requests `0.4`, which accepts newer 0.4 patches. From 1.0, discovery accepts newer
-versions within the requested major line. The core library needs no
-third-party link dependencies. Both `pkg-config --libs liblql` and
-`pkg-config --static --libs liblql` supply the link flags.
-`make install-smoke` exercises both discovery methods.
+Consumers can discover the SDK by name with `find_package(liblql REQUIRED)`
+or `pkg-config --libs liblql`. CMake exports `liblql::lql_shared` and
+`liblql::lql_static`. The C SDK compatibility starts at `0.4.1` and spans
+release lines within ABI generation 0. Use
+`find_package(liblql 0.4.1 CONFIG REQUIRED)` or
+`pkg-config --cflags --libs 'liblql >= 0.4.1'` to request that minimum.
+For static pkg-config consumers, add `--static`. The core library needs
+no third-party link dependencies. `make install-smoke` exercises both
+discovery methods.
 
 ## Lua Facade
 
-The Lua 5.5 facade is a LuaRocks source module over the public shared
-`liblql` ABI. The C module builds against installed public headers and links
+The Lua facade requires Lua 5.5.1 or newer and is a LuaRocks source module
+over the public shared `liblql` ABI. The C module builds against installed public headers and links
 to `liblql.so`; it does not compile private liblql sources or statically embed
 `liblql.a`.
 
@@ -300,10 +300,10 @@ it intentionally never exports `LD_LIBRARY_PATH`.
 
 `LQL_LUA_SDK_PREFIX` may select another owned SDK installation under this
 checkout's generated directories. CMake discovers the shared SDK there in
-Config mode. Released and candidate builds use their source version as the
-minimum within the CMake compatibility line above. Untagged `0.0.0` builds
-accept a released SDK compatible with `0.4.1`
-or the matching unversioned development SDK. Direct CMake builds can pass a
+Config mode with a minimum SDK version of `0.4.1`. Untagged `0.0.0` builds
+can also use the unversioned development SDK. LuaRocks declares the Lua 5.5
+minimum using the VM's major/minor version and the module checks the 5.5.1
+minimum in the Lua headers at build time. Direct CMake builds can pass a
 prepared target SDK in `CMAKE_PREFIX_PATH` with
 `LQL_LUA_SDK_PREFIX` unset. Both paths support standard and native multiarch
 SDK layouts. Use a separate prefix for each SDK installation so its headers,

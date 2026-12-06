@@ -709,6 +709,12 @@ verify_lua_rockspec() {
     printf 'package verify: Lua rockspec version/source fields are wrong\n' >&2
     exit 1
   fi
+  if [ "$(sed -n '/^dependencies = {$/,/^}$/p' "$rockspec")" != 'dependencies = {
+  "lua >= 5.5"
+}' ]; then
+    printf 'package verify: Lua rockspec must declare the Lua 5.5 minimum\n' >&2
+    exit 1
+  fi
   luarocks --lua-version=5.5 lint "$rockspec" >/dev/null
   printf 'package verify: verified %s\n' "$rockspec"
 }
@@ -767,7 +773,7 @@ verify_lua_src_rock() {
   (
     cd "$nested/$project-lua-$version"
     luarocks --lua-version=5.5 --tree "$release_tree" \
-      make "$project-$version-1.rockspec" --deps-mode=none "LIBLQL_DIR=$sdk_prefix" \
+      make "$project-$version-1.rockspec" "LIBLQL_DIR=$sdk_prefix" \
       "LUA_INCDIR=$lua_include" "CC=$lua_cc" "LD=$lua_cc" \
       'LIBFLAG=-shared -Wl,--disable-new-dtags'
   )
