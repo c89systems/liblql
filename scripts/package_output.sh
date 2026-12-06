@@ -6,6 +6,7 @@ lql_source_stage=${LQL_SOURCE_PACKAGE_BUILD_DIR:-build/package-source}
 lql_source_version_stage=build/package-source-version
 lql_lua_stage=${LQL_LUA_PACKAGE_BUILD_DIR:-build/package-lua}
 lql_lua_version_stage=build/package-lua-version
+lql_lua_rehearsal=${LQL_LUA_REHEARSAL_DIR:-build/package-lua-rehearsal}
 
 # Select the output contract before a packager prepares tools or stages files.
 lql_package_output() {

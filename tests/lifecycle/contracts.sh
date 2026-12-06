@@ -13,6 +13,21 @@ mkdir -p "$work/checkout/scripts" "$work/checkout/build" "$work/sibling"
 mkdir -p "$work/checkout/cmake"
 cp cmake/LqlCachePaths.cmake "$work/checkout/cmake/"
 cp scripts/{check_owned_path,remove_path,install_lua_sdk,package_output}.sh "$work/checkout/scripts/"
+cp scripts/validate_luarocks.sh "$work/checkout/scripts/"
+cat >"$work/checkout/scripts/package-verify.sh" <<'VERIFY'
+#!/bin/sh
+set -eu
+test "$1" = lua
+printf '%s\n' "$LQL_DIST_DIR"
+VERIFY
+chmod +x "$work/checkout/scripts/package-verify.sh"
+validator=$work/checkout/scripts/validate_luarocks.sh
+[[ $(env -u LQL_DIST_DIR -u LQL_LUA_REHEARSAL_DIR sh "$validator") == build/package-lua-rehearsal ]] ||
+  fail 'standalone Lua validator did not select the default rehearsal'
+[[ $(env -u LQL_DIST_DIR LQL_LUA_REHEARSAL_DIR=build/custom-rock sh "$validator") == build/custom-rock ]] ||
+  fail 'standalone Lua validator ignored the rehearsal override'
+[[ $(LQL_LUA_REHEARSAL_DIR=build/custom-rock LQL_DIST_DIR=dist sh "$validator") == dist ]] ||
+  fail 'standalone Lua validator ignored the explicit artifact directory'
 mkdir "$work/sibling/sdk-scratch"
 ln -s "$work/sibling/sdk-scratch" "$work/checkout/build/tmp"
 if sh "$work/checkout/scripts/install_lua_sdk.sh" "$work/checkout/build/producer" \

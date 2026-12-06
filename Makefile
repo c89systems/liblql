@@ -246,7 +246,7 @@ release-lua-artifacts:
 	@LQL_PACKAGE_CHECKSUM_MODE=reset LQL_DIST_DIR="$(LQL_LUA_REHEARSAL_DIR)" sh scripts/package_lua.sh
 
 lua-artifact-smoke: build-debug-lua release-lua-artifacts
-	@LQL_DIST_DIR="$(LQL_LUA_REHEARSAL_DIR)" sh scripts/package-verify.sh lua
+	@LQL_DIST_DIR="$(LQL_LUA_REHEARSAL_DIR)" sh scripts/validate_luarocks.sh
 
 lua-artifact-privacy-regression:
 	@sh scripts/check_lua_artifact_privacy_regression.sh

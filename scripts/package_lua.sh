@@ -7,7 +7,7 @@ cd "$root"
 project=liblql
 . scripts/package_output.sh
 checksum_mode=${LQL_PACKAGE_CHECKSUM_MODE:-reset}
-lql_source_package_output build/package-lua-rehearsal lua "${1:-release}"
+lql_source_package_output "$lql_lua_rehearsal" lua "${1:-release}"
 build_dir=$lql_lua_stage
 version_build=$lql_lua_version_stage
 lql_check_package_scratch "$build_dir" "$version_build"
