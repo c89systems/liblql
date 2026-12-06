@@ -2,9 +2,17 @@
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+case "${1:-}" in
+  '') check_only=0 ;;
+  --check-inputs) check_only=1 ;;
+  *) printf 'source manifest exactness: unknown option: %s\n' "$1" >&2; exit 1 ;;
+esac
 . "$root/scripts/package_output.sh"
 lql_package_output release
 work=${LQL_SOURCE_MANIFEST_EXACTNESS_DIR:-"$root/build/source-manifest-exactness"}
+lql_check_package_scratch "$work"
+lql_check_package_workspace "$work"
+[ "$check_only" != 1 ] || exit 0
 project=liblql
 
 manifest=$(find "$dist_dir" -maxdepth 1 -name "$project-*-CHECKSUMS" -type f | sort | sed -n '1p')
@@ -27,8 +35,10 @@ if [ ! -f "$archive" ]; then
   exit 1
 fi
 
-sh "$root/scripts/remove_path.sh" "$work"
-mkdir -p "$work/extract"
+mkdir -p "$work"
+work=$(mktemp -d "$(realpath -m -- "$work")/check.XXXXXXXX")
+trap 'sh "$root/scripts/remove_path.sh" "$work"' EXIT
+mkdir "$work/extract"
 tar -xzf "$archive" -C "$work/extract"
 prefix=$work/extract/$archive_root
 if [ ! -f "$prefix/RELEASE_MANIFEST" ]; then

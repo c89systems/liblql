@@ -188,6 +188,7 @@ cmp "$work/blocked-binary-checksums" "$binary_output/liblql-0.4.1-BINARY-SHA256"
 grep -Fxq 'locally maintained' "$binary_output/verify" || fail 'binary rehearsal replaced the blocking file'
 cp "$root/scripts/check_owned_path.sh" "$checkout/scripts/"
 cp "$root/scripts/"{build_lua_rock.sh,package_matrix.sh,package_source.sh,package_lua.sh} "$checkout/scripts/"
+cp "$root/scripts/check_source_manifest_exactness.sh" "$checkout/scripts/"
 (
   cd "$checkout"
   root=$checkout
@@ -322,6 +323,19 @@ cp "$root/scripts/"{build_lua_rock.sh,package_matrix.sh,package_source.sh,packag
     done
     rm build/rehearsal-output-alias
     (cd "$directory" && sha256sum -c liblql-0.4.1-CHECKSUMS) >/dev/null
+  done
+  source_output=build/package-source-rehearsal
+  ln -s package-source-rehearsal build/source-extraction-alias
+  for work_path in "$source_output" build/source-extraction-alias; do
+    : >"$TRACE"
+    if make --no-print-directory source-manifest-exactness LQL_SOURCE_REHEARSAL_DIR="$source_output" \
+      LQL_SOURCE_MANIFEST_EXACTNESS_DIR="$work_path" >"$work/overlap.log" 2>&1; then
+      fail 'source archive verification accepted overlapping extraction paths'
+    fi
+    grep -Eq 'scratch overlaps package output|symlinked workspace' "$work/overlap.log" ||
+      fail 'missing source archive verification workspace diagnostic'
+    [[ ! -s "$TRACE" ]] || fail 'source archive verification staged packages before validating extraction paths'
+    (cd "$source_output" && sha256sum -c liblql-0.4.1-CHECKSUMS) >/dev/null
   done
   for output in build/package-source build/package-source-version build/package-lua \
     build/package-lua-version build/package-verify; do

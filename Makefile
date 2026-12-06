@@ -284,7 +284,11 @@ package-source:
 package-source-smoke: package-source
 	@LQL_DIST_DIR="$(LQL_SOURCE_REHEARSAL_DIR)" sh scripts/package-verify.sh source
 
-source-manifest-exactness: package-source
+.PHONY: source-manifest-inputs
+source-manifest-inputs:
+	@LQL_DIST_DIR="$(LQL_SOURCE_REHEARSAL_DIR)" sh scripts/check_source_manifest_exactness.sh --check-inputs
+
+source-manifest-exactness: source-manifest-inputs package-source
 	@LQL_DIST_DIR="$(LQL_SOURCE_REHEARSAL_DIR)" sh scripts/check_source_manifest_exactness.sh
 
 package-checksums:

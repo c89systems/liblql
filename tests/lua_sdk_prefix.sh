@@ -189,13 +189,21 @@ for asset in include lib/liblql.so.0 lib/cmake/liblql/liblqlConfigVersion.cmake;
   cp -a "$root/build/lua-sdk" "$alias_sdk"
   sh scripts/remove_path.sh "$alias_sdk/$asset"
   ln -s "$root/build/lua-sdk/$asset" "$alias_sdk/$asset"
-  if cmake -S "$root" -B "$work/runner" -DLQL_LUA_SDK_PREFIX="$alias_sdk" \
-    >"$work/alias.log" 2>&1; then
-    fail "accepted SDK with a symlinked $asset outside its prefix"
-  fi
-  grep -Eq 'liblql (include directory|shared library|version metadata) is outside LQL_LUA_SDK_PREFIX' "$work/alias.log" || {
-    cat "$work/alias.log"; fail "missing containment diagnostic for $asset";
-  }
+  discovery_routes=(explicit)
+  if [[ "$asset" == lib/liblql.so.0 ]]; then discovery_routes+=(cmake); fi
+  for source in "${discovery_routes[@]}"; do
+    case "$source" in
+      explicit) sdk_args=(-DLQL_LUA_SDK_PREFIX="$alias_sdk" -DCMAKE_PREFIX_PATH=) ;;
+      cmake) sdk_args=(-DLQL_LUA_SDK_PREFIX= -DCMAKE_PREFIX_PATH="$alias_sdk") ;;
+    esac
+    if cmake -S "$root" -B "$work/runner" -Uliblql_DIR "${sdk_args[@]}" \
+      >"$work/alias.log" 2>&1; then
+      fail "$source discovery accepted SDK with a symlinked $asset outside its prefix"
+    fi
+    grep -Eq 'liblql (include directory|shared library|version metadata) is outside' "$work/alias.log" || {
+      cat "$work/alias.log"; fail "missing $source containment diagnostic for $asset";
+    }
+  done
 done
 
 cat >"$work/check-stack-env" <<'RUNNER'
