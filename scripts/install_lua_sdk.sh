@@ -2,7 +2,7 @@
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
-sh "$root/scripts/check_owned_path.sh" --no-symlinks "$1" "$2" "$root/build/tmp"
+sh "$root/scripts/check_owned_path.sh" --no-symlinks "$1" "$2"
 build_dir=$(realpath -m -- "$1")
 prefix=$(realpath -m -- "$2")
 . "$root/scripts/package_output.sh"
@@ -11,8 +11,10 @@ if lql_paths_overlap "$build_dir" "$prefix"; then
   printf 'Lua SDK: output overlaps its build directory: %s\n' "$prefix" >&2
   exit 1
 fi
-case "$root/build/tmp/" in
-  "$prefix/"*) printf 'Lua SDK: output contains its staging directory: %s\n' "$prefix" >&2; exit 1 ;;
+case "$prefix" in
+  "$root/build/tmp") printf 'Lua SDK: output must be separate from the shared temporary directory: %s\n' "$prefix" >&2; exit 1 ;;
+  "$root/build/"*|"$root/.cache/"*) ;;
+  *) printf 'Lua SDK: expected a dedicated prefix under build/ or .cache/: %s\n' "$prefix" >&2; exit 1 ;;
 esac
 
 inventory=.liblql-sdk-files
@@ -31,8 +33,10 @@ fi
 cmake -P "$build_dir/check-sdk-stage.cmake"
 libdir=$(cat "$build_dir/sdk-stage-libdir.txt")
 
-mkdir -p "$root/build/tmp"
-stage=$(mktemp -d "$root/build/tmp/lua-sdk-install.XXXXXXXX")
+# Keep the staged tree and rollback copy on the prefix's filesystem.
+parent=$(dirname -- "$prefix")
+mkdir -p "$parent"
+stage=$(mktemp -d "$parent/.lua-sdk-install.XXXXXXXX")
 cleanup() {
   trap '' HUP INT TERM
   if [ -d "$stage/previous" ] && [ ! -e "$prefix" ]; then
@@ -42,6 +46,11 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
+if [ -d "$prefix" ] && [ "$(stat -c %d -- "$prefix")" != "$(stat -c %d -- "$stage")" ]; then
+  printf 'Lua SDK: prefix must be on the same filesystem as its parent: %s\n' "$prefix" >&2
+  exit 1
+fi
+
 list_sdk_entries() {
   find "$1" -mindepth 1 -printf '%y %P\0' >"$stage/entries" || return
   LC_ALL=C sort -z "$stage/entries"
@@ -80,7 +89,6 @@ if ! cmake -S "$root/cmake/lua-sdk-check" -B "$stage/check" -G Ninja \
   exit 1
 fi
 list_sdk_entries "$staged_sdk" >"$staged_sdk/$inventory"
-mkdir -p "$(dirname -- "$prefix")"
 if [ -d "$prefix" ]; then
   chmod --reference="$prefix" "$staged_sdk"
   mv -T -- "$prefix" "$stage/previous"

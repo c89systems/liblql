@@ -42,14 +42,14 @@ fi
 grep -Fq 'expected a prepared liblql SDK' "$work/missing-default-sdk.log" || fail 'missing default SDK diagnostic'
 grep -Fxq 'existing rock' "$work/checkout/build/luarocks/keep" || fail 'rock refresh deleted the existing tree'
 mkdir "$work/sibling/sdk-scratch"
-ln -s "$work/sibling/sdk-scratch" "$work/checkout/build/tmp"
+ln -s "$work/sibling/sdk-scratch" "$work/checkout/build/sdk-parent"
 if sh "$work/checkout/scripts/install_lua_sdk.sh" "$work/checkout/build/producer" \
-  "$work/checkout/build/sdk" >"$work/sdk-scratch.log" 2>&1; then
-  fail 'SDK refresh accepted a symlinked scratch root'
+  "$work/checkout/build/sdk-parent/sdk" >"$work/sdk-scratch.log" 2>&1; then
+  fail 'SDK refresh accepted a symlinked staging parent'
 fi
 grep -Fq 'symlinked workspace' "$work/sdk-scratch.log" || fail 'missing SDK scratch diagnostic'
 [[ -z $(ls -A "$work/sibling/sdk-scratch") ]] || fail 'SDK refresh wrote outside the checkout'
-unlink "$work/checkout/build/tmp"
+unlink "$work/checkout/build/sdk-parent"
 touch "$work/checkout/source" "$work/sibling/keep"
 if sh "$work/checkout/scripts/remove_path.sh" "$work/checkout/source"; then fail 'deleted source through cleanup'; fi
 [[ -f "$work/checkout/source" ]] || fail 'source disappeared'

@@ -707,7 +707,12 @@ NINJA
   cp "$linux_inventory/"* dist/
   mkdir -p "$work/foreign-root/dist"
   cp "$linux_inventory/"* "$work/foreign-root/dist/"
-  CDPATH="$work/foreign-root" make --no-print-directory release-upload-list LQL_DIST_DIR=dist >"$work/upload-list"
+  if make --no-print-directory release-upload-list LQL_DIST_DIR=dist >"$work/upload.log" 2>&1; then
+    fail 'listed a Linux-only release with the Darwin toolchain ready'
+  fi
+  grep -Fq 'expected the complete release artifact set' "$work/upload.log" || fail 'missing Darwin inventory diagnostic'
+  MISSING_TOOLCHAIN=arm64-apple-darwin CDPATH="$work/foreign-root" \
+    make --no-print-directory release-upload-list LQL_DIST_DIR=dist >"$work/upload-list"
   [[ $(wc -l <"$work/upload-list") == 17 ]] || fail 'complete release upload list lost artifacts'
   [[ -z $(grep -v '^dist/' "$work/upload-list") ]] || fail 'release upload listed paths outside dist'
   printf 'locally corrupted archive\n' >"dist/$sdk"
@@ -722,6 +727,19 @@ NINJA
     fail 'listed a release manifest with a malformed checksum record'
   fi
   grep -Fq 'improperly formatted' "$work/upload.log" || fail 'missing malformed release checksum diagnostic'
+  printf 'other bytes\n' >"dist/$sdk notes"
+  (
+    cd dist
+    awk -v artifact="$sdk" '$2 != artifact' "../$linux_inventory/$manifest" >"$manifest"
+    sha256sum "$sdk notes" >>"$manifest"
+    sha256sum --strict --quiet -c "$manifest"
+  )
+  if MISSING_TOOLCHAIN=arm64-apple-darwin make --no-print-directory release-upload-list LQL_DIST_DIR=dist \
+    >"$work/upload.log" 2>&1; then
+    fail 'upload selected a different filename than the checksum verifier'
+  fi
+  grep -Fq 'improperly formatted' "$work/upload.log" || fail 'missing ambiguous checksum filename diagnostic'
+  rm "dist/$sdk notes"
   cp "$linux_inventory/$manifest" "dist/$manifest"
   : >dist/liblql-0.4.0.tar.gz
   if make --no-print-directory release-upload-list LQL_DIST_DIR=dist >"$work/upload.log" 2>&1; then
@@ -730,6 +748,18 @@ NINJA
   grep -Fq 'checksum manifest does not match release artifacts' "$work/upload.log" ||
     fail 'missing stale release artifact diagnostic'
   rm dist/liblql-0.4.0.tar.gz
+  (
+    cd dist
+    : >liblql-0.4.1-arm64-apple-darwin.tar.gz
+    : >clql-0.4.1-arm64-apple-darwin.tar.gz
+    sha256sum liblql-0.4.1-arm64-apple-darwin.tar.gz clql-0.4.1-arm64-apple-darwin.tar.gz >>"$manifest"
+  )
+  make --no-print-directory release-upload-list LQL_DIST_DIR=dist >"$work/upload-list"
+  [[ $(wc -l <"$work/upload-list") == 19 ]] || fail 'complete Darwin release lost artifacts'
+  MISSING_TOOLCHAIN=arm64-apple-darwin make --no-print-directory release-upload-list LQL_DIST_DIR=dist >"$work/upload-offline"
+  cmp "$work/upload-list" "$work/upload-offline" || fail 'a verified Darwin set changed when the toolchain became unavailable'
+  rm dist/liblql-0.4.1-arm64-apple-darwin.tar.gz dist/clql-0.4.1-arm64-apple-darwin.tar.gz
+  cp "$linux_inventory/$manifest" "dist/$manifest"
 
   mv "$linux_inventory/$manifest" "$linux_inventory/liblql-0.4.1-SELECTED-SHA256"
   mkdir build/incomplete-selection

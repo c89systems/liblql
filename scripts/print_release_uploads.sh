@@ -31,13 +31,15 @@ if [ "$count" != 1 ]; then
 fi
 
 manifest=$(printf '%s\n' "$manifests" | sed -n '1p')
+. scripts/package_output.sh
 if [ "$mode" = --complete ]; then
-  . scripts/package_output.sh
+  lql_verify_package_manifest "$manifest"
   if ! lql_release_manifest_is_complete "$manifest"; then
     printf '%s\n' 'release upload list: expected the complete release artifact set' >&2
     exit 1
   fi
-  lql_verify_package_manifest "$manifest"
+else
+  lql_validate_checksum_records "$manifest"
 fi
 printf '%s/%s\n' "$output_dir" "${manifest##*/}"
 

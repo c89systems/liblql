@@ -174,6 +174,8 @@ ownership for subsequent refreshes. Run `make build-debug-lua` with the same
 candidate version before a selected rehearsal to prepare its Lua verifier.
 Prepare each selected toolchain with `scripts/cpkt-toolchains.sh ensure <target>`.
 The rehearsal checks toolchain readiness before packaging.
+The release matrix and upload list require both Darwin archives when
+the local osxcross toolchain is ready.
 `TEST_ALL_GATES` selects local checks for `make test-all`. The prerelease and
 final release graphs use the standard gate list.
 Host version/tag/source-packaging behavior runs once; five small cache-routing
@@ -312,8 +314,8 @@ before using the imported SDK. Checking metadata before evaluation would require
 separate inspection or isolated configuration.
 Native Lua and install smoke checks share one prepared SDK. Managed SDK
 refreshes require prefix-relative installation directories and an ownership
-inventory in any nonempty destination. Use an empty prefix to create a new
-managed SDK.
+inventory in any nonempty destination. Create a managed SDK in a dedicated,
+empty prefix under `build/` or `.cache/`.
 `make lua-rock` uses the local SDK by default and reuses a runner that
 loads the selected SDK library. For another installation it prepares its own runner.
 An explicitly supplied `LQL_LUA_RUNNER` must match the selected SDK.

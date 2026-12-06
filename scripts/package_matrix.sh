@@ -42,13 +42,8 @@ for target do
   seen="$seen$target "
 done
 
-toolchain_ready() (
-  description=$(scripts/cpkt-toolchains.sh discover "$1") || exit 1
-  printf '%s\n' "$description" | grep -qx 'status=ready'
-)
-
 require_toolchain() {
-  toolchain_ready "$1" || {
+  lql_package_toolchain_ready "$1" || {
     printf 'package matrix: prepare the toolchain for %s with scripts/cpkt-toolchains.sh ensure %s\n' \
       "$1" "$1" >&2
     return 1
@@ -66,7 +61,7 @@ if [ "$scope" = selected ]; then
     *" x86_64-linux-gnu "*) ;;
     *) require_toolchain x86_64-linux-gnu ;;
   esac
-elif toolchain_ready "$darwin"; then
+elif lql_package_toolchain_ready "$darwin"; then
   set -- "$@" "$darwin"
 else
   printf 'package matrix: skipping arm64-apple-darwin; osxcross is not ready\n'

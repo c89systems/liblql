@@ -472,5 +472,8 @@ PATH="$work/cancel-refresh:$PATH" LQL_TEST_REAL_MV="$real_mv" \
   >"$work/cancelled-sdk.log" 2>&1 && fail 'cancelled SDK refresh reported success'
 [[ -s "$work/cancel-marker" ]] || { cat "$work/cancelled-sdk.log"; fail 'refresh did not reach replacement'; }
 diff -qr "$root/build/lua-sdk" "$cancelled_sdk" || fail 'cancelled refresh failed to restore the previous SDK'
-[[ ! -e $(dirname -- "$(cat "$work/cancel-marker")") ]] || fail 'cancelled refresh left staging scratch'
+cancel_stage=$(dirname -- "$(cat "$work/cancel-marker")")
+[[ $(dirname -- "$cancel_stage") == "$(dirname -- "$cancelled_sdk")" ]] ||
+  fail 'the staged SDK backup was not created beside the installation prefix'
+[[ ! -e "$cancel_stage" ]] || fail 'cancelled refresh left staging scratch'
 printf '%s\n' 'Lua SDK prefix: alternate runner, matching reuse, mismatch, missing prefix and rooted discovery passed'

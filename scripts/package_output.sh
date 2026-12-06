@@ -105,20 +105,41 @@ lql_source_artifact_names() {
   esac
 }
 
+lql_package_toolchain_ready() (
+  description=$("$root/scripts/cpkt-toolchains.sh" discover "$1") || exit 1
+  printf '%s\n' "$description" | grep -qx 'status=ready'
+)
+
 lql_release_manifest_is_complete() (
   manifest=$1
   version=${manifest##*/liblql-}
   version=${version%-CHECKSUMS}
+  printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || exit 1
   listed=$(awk '{print $2}' "$manifest" | LC_ALL=C sort)
-  targets=$lql_linux_release_targets
-  if printf '%s\n' "$listed" | grep -q -- "-$lql_darwin_release_target\.tar\.gz\$"; then
-    targets="$targets $lql_darwin_release_target"
+  if [ "$listed" = "$(lql_release_artifact_names "$version" $lql_linux_release_targets \
+    "$lql_darwin_release_target" | LC_ALL=C sort)" ]; then
+    exit 0
   fi
-  [ "$listed" = "$(lql_release_artifact_names "$version" $targets | LC_ALL=C sort)" ]
+  if lql_package_toolchain_ready "$lql_darwin_release_target"; then
+    exit 1
+  fi
+  [ "$listed" = "$(lql_release_artifact_names "$version" $lql_linux_release_targets | LC_ALL=C sort)" ]
 )
+
+lql_validate_checksum_records() {
+  if ! awk '
+    length($1) != 64 || $1 !~ /^[[:xdigit:]]+$/ || $2 !~ /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/ ||
+      NF != 2 || $0 != $1 "  " $2 || seen[$2]++ { exit 1 }
+    END { if (NR == 0) exit 1 }
+  ' "$1"; then
+    printf 'package: improperly formatted checksum record in %s\n' "$1" >&2
+    return 1
+  fi
+}
 
 lql_verify_package_manifest() (
   manifest=$1
+  lql_validate_checksum_records "$manifest" || exit 1
   listed=$({ printf 'f %s\n' "${manifest##*/}"; awk '{print "f " $2}' "$manifest"; } | LC_ALL=C sort)
   artifacts=$(find "$dist_dir" -mindepth 1 -maxdepth 1 \
     \( -name 'liblql-*.tar.gz' -o -name 'clql-*.tar.gz' -o \
@@ -332,11 +353,9 @@ lql_check_rehearsal_inventory() {
         ;;
       source|lua) allowed=$(lql_source_artifact_names "$rehearsal_kind" "$rehearsal_version") ;;
     esac
-    if ! awk -v allowed="$allowed" '
+    if ! lql_validate_checksum_records "$rehearsal_manifest" || ! awk -v allowed="$allowed" '
       BEGIN { n = split(allowed, names, "\n"); for (i = 1; i <= n; i++) owned[names[i]] = 1 }
-      length($1) != 64 || $1 !~ /^[[:xdigit:]]+$/ || $0 != $1 "  " $2 ||
-        !($2 in owned) || seen[$2]++ { exit 1 }
-      END { if (NR == 0) exit 1 }
+      !($2 in owned) { exit 1 }
     ' "$rehearsal_manifest"; then
       printf '%s rehearsal: invalid inventory in %s\n' "$rehearsal_kind" "$rehearsal_manifest" >&2
       return 1
