@@ -42,27 +42,38 @@ for target do
   seen="$seen$target "
 done
 
-case "$seen" in
-  *" $darwin "*)
-    scripts/cpkt-toolchains.sh discover "$darwin" | grep -q '^status=ready$' || {
-      printf '%s\n' 'package matrix: prepare the selected Darwin toolchain first' >&2
-      exit 1
-    }
-    ;;
-  *)
-    if [ "$scope" = release ]; then
-      if scripts/cpkt-toolchains.sh discover "$darwin" | grep -q '^status=ready$'; then
-        set -- "$@" "$darwin"
-      else
-        printf 'package matrix: skipping arm64-apple-darwin; osxcross is not ready\n'
-      fi
-    fi
-    ;;
-esac
+toolchain_ready() (
+  description=$(scripts/cpkt-toolchains.sh discover "$1") || exit 1
+  printf '%s\n' "$description" | grep -qx 'status=ready'
+)
+
+require_toolchain() {
+  toolchain_ready "$1" || {
+    printf 'package matrix: prepare the toolchain for %s with scripts/cpkt-toolchains.sh ensure %s\n' \
+      "$1" "$1" >&2
+    return 1
+  }
+}
+
 if [ "$scope" = selected ]; then
   version=$(sh scripts/print_release_version.sh)
   lql_check_lua_package_prerequisites "$root" "$version"
+  for target do
+    require_toolchain "$target"
+  done
+  # Source reconstruction and Lua rock validation always use the native toolchain.
+  case "$seen" in
+    *" x86_64-linux-gnu "*) ;;
+    *) require_toolchain x86_64-linux-gnu ;;
+  esac
+elif toolchain_ready "$darwin"; then
+  set -- "$@" "$darwin"
+else
+  printf 'package matrix: skipping arm64-apple-darwin; osxcross is not ready\n'
 fi
+for target do
+  lql_check_package_scratch "build/$target-release"
+done
 [ "$check_only" != 1 ] || exit 0
 
 mode=reset

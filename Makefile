@@ -283,8 +283,9 @@ package-clql: package
 	@LQL_BINARY_PACKAGE_DIR="$(LQL_BINARY_PACKAGE_DIR)" sh scripts/package.sh x86_64-linux-gnu binary cli
 
 # Check every requested verification workspace before running the shared producer.
-package-source: | $(if $(filter package-source-smoke,$(MAKECMDGOALS)),source-smoke-inputs) \
-                  $(if $(filter source-manifest-exactness,$(MAKECMDGOALS)),source-manifest-inputs)
+source_rehearsal_goals := $(MAKECMDGOALS) $(if $(filter test-all-gates,$(MAKECMDGOALS)),$(TEST_ALL_GATES))
+package-source: | $(if $(filter package-source-smoke,$(source_rehearsal_goals)),source-smoke-inputs) \
+                  $(if $(filter source-manifest-exactness,$(source_rehearsal_goals)),source-manifest-inputs)
 	@LQL_PACKAGE_CHECKSUM_MODE=reset LQL_DIST_DIR="$(LQL_SOURCE_REHEARSAL_DIR)" sh scripts/stage_release_sources.sh
 
 .PHONY: source-smoke-inputs

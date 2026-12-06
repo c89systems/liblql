@@ -32,12 +32,17 @@ case "$target" in
 esac
 
 if [ "$products" != cli ]; then
-  sh scripts/deps.sh "$target" >/dev/null
+  lql_check_package_scratch "$build_dir"
+  if [ "$scope" != selected ]; then
+    sh scripts/deps.sh "$target" >/dev/null
+  fi
   cmake --preset "$preset" \
     -DBUILD_TESTING="$build_testing" \
     -DLQL_BUILD_STATIC=ON \
     -DLQL_BUILD_SHARED=ON \
     -DLQL_BUILD_BINARY=ON \
+    -DLQL_BUILD_LUA=OFF \
+    -DLQL_BUILD_FUZZERS=OFF \
     -DLQL_CLQL_STATIC=ON \
     -DLQL_BUILD_DIRECT_PROBE=OFF \
     -DLQL_INSTALL=ON \

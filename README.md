@@ -172,6 +172,8 @@ supplies final-byte verification, including the native SDK and CLI.
 dedicated `LQL_DIST_DIR` under `build/`. Its `SELECTED-SHA256` manifest records
 ownership for subsequent refreshes. Run `make build-debug-lua` with the same
 candidate version before a selected rehearsal to prepare its Lua verifier.
+Prepare each selected toolchain with `scripts/cpkt-toolchains.sh ensure <target>`.
+The rehearsal checks toolchain readiness before packaging.
 `TEST_ALL_GATES` selects local checks for `make test-all`. The prerelease and
 final release graphs use the standard gate list.
 Host version/tag/source-packaging behavior runs once; five small cache-routing

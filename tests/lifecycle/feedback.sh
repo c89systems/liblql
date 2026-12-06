@@ -200,6 +200,18 @@ cp "$root/scripts/"{build_lua_rock.sh,package_matrix.sh,package_source.sh,packag
 cp "$root/scripts/"{check_source_manifest_exactness.sh,stage_release_sources.sh} "$checkout/scripts/"
 cp "$work/step" "$checkout/scripts/cross_build.sh"
 printf '#!/bin/sh\nprintf "%%s\\n" 0.4.1\n' >"$checkout/scripts/print_release_version.sh"
+cat >"$checkout/scripts/cpkt-toolchains.sh" <<'TOOLCHAIN'
+#!/bin/sh
+set -eu
+printf '%s %s\n' "$1" "$2" >>"$TRACE.toolchains"
+[ "$1" = discover ] || exit 91
+if [ "${MISSING_TOOLCHAIN:-}" = "$2" ]; then
+  printf 'status=missing\n'
+else
+  printf 'status=ready\n'
+fi
+TOOLCHAIN
+chmod +x "$checkout/scripts/cpkt-toolchains.sh"
 cat >>"$checkout/scripts/package_output.sh" <<'RUNNER'
 lql_lua_runner_uses_sdk() {
   grep -Fxq "$2/lib/liblql.so.0" "$1"
@@ -414,6 +426,14 @@ RUNNER
     grep -Eq 'scratch overlaps package output|symlinked workspace' "$work/overlap.log" ||
       fail 'missing combined source checks workspace diagnostic'
     [[ ! -s "$TRACE" ]] || fail 'combined source checks staged packages before validating extraction paths'
+    if make --no-print-directory -k test-all TEST_ALL_GATES='package-source-smoke source-manifest-exactness' \
+      LQL_SOURCE_REHEARSAL_DIR="$source_output" LQL_PACKAGE_VERIFY_DIR="$work_path" \
+      >"$work/overlap.log" 2>&1; then
+      fail 'test-all source checks accepted an overlapping verification path'
+    fi
+    grep -Eq 'scratch overlaps package output|symlinked workspace' "$work/overlap.log" ||
+      fail 'missing test-all source verification workspace diagnostic'
+    [[ ! -s "$TRACE" ]] || fail 'test-all staged packages before validating source verification paths'
     (cd "$source_output" && sha256sum -c liblql-0.4.1-CHECKSUMS) >/dev/null
   done
   for output in build/package-source build/package-source-version build/package-lua \
@@ -616,6 +636,26 @@ RUNNER
   fi
   grep -Fq 'manifest must cover the requested matrix targets and source artifacts' "$work/overlap.log" ||
     fail 'missing incomplete matrix diagnostic'
+  : >"$TRACE"
+  : >"$TRACE.toolchains"
+  if MISSING_TOOLCHAIN=armhf-linux-musl LQL_DIST_DIR=build/linux-matrix-alias \
+    LQL_RELEASE_TARGETS="$lql_linux_release_targets" sh scripts/package_matrix.sh \
+    >"$work/overlap.log" 2>&1; then
+    fail 'selected matrix accepted a missing final Linux toolchain'
+  fi
+  grep -Fq 'prepare the toolchain for armhf-linux-musl' "$work/overlap.log" ||
+    fail 'missing selected toolchain preparation diagnostic'
+  [[ ! -s "$TRACE" ]] || fail 'selected matrix started before discovering all toolchains'
+  [[ $(grep -c '^discover ' "$TRACE.toolchains") == 6 ]] || fail 'selected toolchain discovery omitted targets'
+  (cd "$linux_inventory" && sha256sum -c liblql-0.4.1-SELECTED-SHA256) >/dev/null
+  if MISSING_TOOLCHAIN=x86_64-linux-gnu LQL_DIST_DIR=build/selected \
+    LQL_RELEASE_TARGETS=x86_64-linux-musl sh scripts/package_matrix.sh --check-inputs \
+    >"$work/overlap.log" 2>&1; then
+    fail 'selected matrix accepted a missing native verification toolchain'
+  fi
+  grep -Fq 'prepare the toolchain for x86_64-linux-gnu' "$work/overlap.log" ||
+    fail 'missing native verification toolchain diagnostic'
+  if grep -qv '^discover ' "$TRACE.toolchains"; then fail 'selected matrix provisioned a toolchain'; fi
   LQL_DIST_DIR=build/linux-matrix-alias LQL_RELEASE_TARGETS="$lql_linux_release_targets" \
     sh scripts/package_matrix.sh --check-inputs || fail 'Linux-only matrix could not refresh its inventory'
   if LQL_DIST_DIR="$linux_inventory" sh scripts/package_matrix.sh --check-inputs >"$work/overlap.log" 2>&1; then
