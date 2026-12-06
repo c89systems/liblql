@@ -87,6 +87,13 @@ foreach(version_file IN ITEMS "${lql_sdk_config_stem}-version.cmake" "${lql_sdk_
   endif()
 endforeach()
 
+get_filename_component(lql_sdk_config_dir "${liblql_CONFIG}" DIRECTORY)
+lql_require_sdk_path("target export" "${lql_sdk_config_dir}/liblqlTargets.cmake")
+file(GLOB lql_sdk_config_exports "${lql_sdk_config_dir}/liblqlTargets-*.cmake")
+foreach(config_export IN LISTS lql_sdk_config_exports)
+  lql_require_sdk_path("target export" "${config_export}")
+endforeach()
+
 # The config can set liblql_VERSION itself. Read the version that CMake
 # actually used to accept this candidate from the discovery result.
 list(FIND liblql_CONSIDERED_CONFIGS "${liblql_CONFIG}" lql_sdk_config_index)

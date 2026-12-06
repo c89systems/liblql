@@ -20,6 +20,7 @@ lql_package_output() {
   binary_dir=$(realpath -m -- "$binary_output")
   package_stage=build/package
   release_stage=$(realpath -m -- "$package_stage")
+  package_scope=$1
   checksum_suffix=CHECKSUMS
   if lql_paths_overlap "$binary_dir" "$release_dir"; then
     printf 'binary rehearsal: %s overlaps release output %s\n' "$binary_output" "$release_output" >&2
@@ -80,12 +81,19 @@ lql_paths_overlap() {
 lql_release_artifact_names() (
   version=$1
   shift
-  printf '%s\n' "liblql-$version.tar.gz" "liblql-lua-$version.tar.gz" \
-    "liblql-$version-1.rockspec" "liblql-$version-1.src.rock"
+  lql_source_artifact_names source "$version"
+  lql_source_artifact_names lua "$version"
   for target do
     printf '%s\n' "liblql-$version-$target.tar.gz" "clql-$version-$target.tar.gz"
   done
 )
+
+lql_source_artifact_names() {
+  case "$1" in
+    source) printf '%s\n' "liblql-$2.tar.gz" ;;
+    lua) printf '%s\n' "liblql-lua-$2.tar.gz" "liblql-$2-1.rockspec" "liblql-$2-1.src.rock" ;;
+  esac
+}
 
 lql_release_manifest_is_complete() (
   manifest=$1
@@ -165,19 +173,8 @@ lql_source_package_output() {
       "$root/build/"*) ;;
       *) printf '%s\n' 'package: standalone source packaging requires LQL_DIST_DIR under build/' >&2; return 1 ;;
     esac
-    semver='[0-9]+\.[0-9]+\.[0-9]+'
-    case "$2" in
-      source) allowed="liblql-$semver\.tar\.gz" ;;
-      lua) allowed="liblql-(lua-$semver\.tar\.gz|$semver-1\.(rockspec|src\.rock))" ;;
-    esac
-    for path in "$dist_dir"/liblql-*.tar.gz "$dist_dir"/clql-*.tar.gz \
-      "$dist_dir"/liblql-*-1.rockspec "$dist_dir"/liblql-*-1.src.rock; do
-      [ -e "$path" ] || [ -L "$path" ] || continue
-      if ! printf '%s\n' "${path##*/}" | grep -Exq "$allowed"; then
-        printf 'package: %s rehearsal contains an unowned artifact: %s\n' "$2" "$path" >&2
-        return 1
-      fi
-    done
+    package_scope=$2
+    lql_check_rehearsal_inventory "$package_scope"
   fi
 }
 
@@ -247,13 +244,17 @@ lql_check_rehearsal_inventory() {
       printf '%s rehearsal: invalid manifest version: %s\n' "$rehearsal_kind" "$rehearsal_manifest" >&2
       return 1
     fi
-    if [ "$rehearsal_kind" = binary ]; then
-      allowed=$(printf '%s\n' "liblql-$rehearsal_version-x86_64-linux-gnu.tar.gz" \
-        "clql-$rehearsal_version-x86_64-linux-gnu.tar.gz")
-    else
-      allowed=$(lql_release_artifact_names "$rehearsal_version" \
-        $lql_linux_release_targets "$lql_darwin_release_target")
-    fi
+    case "$rehearsal_kind" in
+      binary)
+        allowed=$(printf '%s\n' "liblql-$rehearsal_version-x86_64-linux-gnu.tar.gz" \
+          "clql-$rehearsal_version-x86_64-linux-gnu.tar.gz")
+        ;;
+      selected)
+        allowed=$(lql_release_artifact_names "$rehearsal_version" \
+          $lql_linux_release_targets "$lql_darwin_release_target")
+        ;;
+      source|lua) allowed=$(lql_source_artifact_names "$rehearsal_kind" "$rehearsal_version") ;;
+    esac
     if ! awk -v allowed="$allowed" '
       BEGIN { n = split(allowed, names, "\n"); for (i = 1; i <= n; i++) owned[names[i]] = 1 }
       !($2 in owned) || seen[$2]++ { exit 1 }
@@ -336,6 +337,13 @@ lql_publish_package_files() (
   fi
   (cd "$pending" && sha256sum -- "$@") >>"$pending/checksums" || exit 1
 
+  if [ "$mode" != append ]; then
+    if [ "$package_scope" = release ]; then
+      lql_reset_release_inventory || exit 1
+    else
+      lql_reset_rehearsal_inventory || exit 1
+    fi
+  fi
   # Record ownership before the archive becomes visible. A retry can reset
   # the inventory even if publishing the archive fails.
   mv -fT -- "$pending/checksums" "$checksums" || exit $?

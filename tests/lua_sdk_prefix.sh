@@ -199,7 +199,8 @@ fi
 grep -Fq 'liblql config is outside LQL_LUA_SDK_PREFIX' "$work/alias.log" || {
   cat "$work/alias.log"; fail 'symlinked SDK failure did not come from the prefix check';
 }
-for asset in include lib/liblql.so.0 lib/cmake/liblql/liblqlConfigVersion.cmake; do
+for asset in include lib/liblql.so.0 lib/cmake/liblql/liblqlConfigVersion.cmake \
+  lib/cmake/liblql/liblqlTargets.cmake lib/cmake/liblql/liblqlTargets-release.cmake; do
   alias_sdk=$work/aliased-${asset##*/}
   cp -a "$root/build/lua-sdk" "$alias_sdk"
   sh scripts/remove_path.sh "$alias_sdk/$asset"
@@ -213,7 +214,7 @@ for asset in include lib/liblql.so.0 lib/cmake/liblql/liblqlConfigVersion.cmake;
       >"$work/alias.log" 2>&1; then
       fail "$source discovery accepted SDK with a symlinked $asset outside its prefix"
     fi
-    grep -Eq 'liblql (include directory|shared library|version metadata) is outside' "$work/alias.log" || {
+    grep -Eq 'liblql (include directory|shared library|version metadata|target export) is outside' "$work/alias.log" || {
       cat "$work/alias.log"; fail "missing $source containment diagnostic for $asset";
     }
   done

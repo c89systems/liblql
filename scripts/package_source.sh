@@ -57,9 +57,6 @@ fi
 
 lql_reset_package_workspace "$stage"
 mkdir -p "$stage" "$dist_dir" "$build_dir"
-if [ "$checksum_mode" != "append" ]; then
-  lql_reset_release_inventory
-fi
 
 if [ "$git_root" = "$(pwd -P)" ]; then
   git ls-files --cached --modified

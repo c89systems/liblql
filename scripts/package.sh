@@ -83,13 +83,6 @@ if [ "$products" != sdk ]; then
 fi
 
 if [ "$products" != cli ]; then
-  if [ "$checksum_mode" != append ]; then
-    if [ "$scope" = release ]; then
-      lql_reset_release_inventory
-    else
-      lql_reset_rehearsal_inventory
-    fi
-  fi
   lql_write_package "$sdk_archive" "$checksums" "$sdk_root" "$checksum_mode"
   printf 'package: wrote %s and %s\n' "$sdk_archive" "$checksums"
 fi

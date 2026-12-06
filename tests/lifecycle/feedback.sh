@@ -384,9 +384,23 @@ cp "$root/scripts/check_source_manifest_exactness.sh" "$checkout/scripts/"
     if LQL_DIST_DIR=build/foreign-output sh "scripts/package_${product,,}.sh" >"$work/overlap.log" 2>&1; then
       fail "standalone $product packaging accepted another product's output"
     fi
-    grep -Fq 'rehearsal contains an unowned artifact' "$work/overlap.log" ||
+    grep -Fq 'rehearsal: output contains an artifact outside its inventory' "$work/overlap.log" ||
       fail "missing $product output ownership diagnostic"
     cmp "dist/$sdk" "build/foreign-output/$sdk" || fail 'rehearsal changed an unowned archive'
+    case "$product" in
+      SOURCE) retained_archive=liblql-0.4.0.tar.gz ;;
+      LUA) retained_archive=liblql-lua-0.4.0.tar.gz ;;
+    esac
+    output=build/unlisted-${product,,}
+    mkdir "$output"
+    printf 'retained standalone archive\n' >"$output/$retained_archive"
+    if LQL_DIST_DIR="$output" sh "scripts/package_${product,,}.sh" >"$work/overlap.log" 2>&1; then
+      fail "standalone $product packaging accepted an unlisted archive of the same product"
+    fi
+    grep -Fq 'rehearsal: output contains an artifact outside its inventory' "$work/overlap.log" ||
+      fail "missing $product unlisted archive diagnostic"
+    grep -Fxq 'retained standalone archive' "$output/$retained_archive" || fail 'rehearsal changed a retained archive'
+    [[ $(find "$output" -mindepth 1 | wc -l) == 1 ]] || fail 'rehearsal staged over an unowned archive'
   done
   if sh scripts/print_release_uploads.sh --complete >"$work/overlap.log" 2>&1; then
     fail 'partial inventory accepted for release upload'

@@ -38,9 +38,6 @@ lql_check_package_destinations "$source_archive" "$rockspec" "$src_rock" "$check
 lql_reset_package_workspace "$stage"
 lql_reset_package_workspace "$build_dir/rockpack"
 mkdir -p "$dist_dir"
-if [ "$checksum_mode" != "append" ]; then
-  lql_reset_release_inventory
-fi
 
 pending=$(mktemp -d "$(realpath -m -- "$dist_dir")/.package.XXXXXXXX")
 trap 'sh scripts/remove_path.sh "$pending"' EXIT
