@@ -57,11 +57,9 @@ lql_package_output() {
           ;;
       esac
       dist_dir=$binary_dir
-      if [ -L "$dist_dir/stage" ] || [ -L "$dist_dir/verify" ]; then
-        printf 'binary rehearsal: stage and verify must be local directories in %s\n' "$dist_dir" >&2
-        return 1
-      fi
       package_stage=$dist_dir/stage
+      lql_check_package_workspace "$package_stage" || return 1
+      lql_check_package_workspace "$dist_dir/verify" || return 1
       checksum_suffix=BINARY-SHA256
       lql_check_rehearsal_inventory binary || return 1
       ;;

@@ -167,6 +167,25 @@ for paths in 'dist dist' 'dist build/release-link' 'dist build/package/rehearsal
   grep -F 'binary rehearsal:' "$work/make.log" >/dev/null || fail 'missing overlap diagnostic'
   [[ $(count package.sh) == 0 ]] || fail 'staged packages before rejecting overlap'
 done
+binary_output="$checkout/build/blocked-binary"
+mkdir "$binary_output"
+(
+  cd "$binary_output"
+  printf 'locally maintained\n' >verify
+  printf 'existing artifact\n' >liblql-0.4.1-x86_64-linux-gnu.tar.gz
+  sha256sum liblql-0.4.1-x86_64-linux-gnu.tar.gz >liblql-0.4.1-BINARY-SHA256
+)
+cp "$binary_output/liblql-0.4.1-BINARY-SHA256" "$work/blocked-binary-checksums"
+: >"$TRACE"
+if make --no-print-directory -C "$checkout" package-verify LQL_BINARY_PACKAGE_DIR="$binary_output" \
+  >"$work/make.log" 2>&1; then
+  fail 'binary rehearsal accepted a verification workspace blocked by a file'
+fi
+grep -Fq 'expected a directory' "$work/make.log" || fail 'missing binary workspace diagnostic'
+[[ $(count package.sh) == 0 ]] || fail 'binary rehearsal staged archives before validating verification path'
+cmp "$work/blocked-binary-checksums" "$binary_output/liblql-0.4.1-BINARY-SHA256"
+(cd "$binary_output" && sha256sum -c liblql-0.4.1-BINARY-SHA256) >/dev/null
+grep -Fxq 'locally maintained' "$binary_output/verify" || fail 'binary rehearsal replaced the blocking file'
 cp "$root/scripts/check_owned_path.sh" "$checkout/scripts/"
 cp "$root/scripts/"{build_lua_rock.sh,package_matrix.sh,package_source.sh,package_lua.sh} "$checkout/scripts/"
 (

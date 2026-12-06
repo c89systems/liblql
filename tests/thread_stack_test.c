@@ -323,7 +323,9 @@ static int guard_faults(void *stack) {
     return 0;
   if (child == 0) {
     volatile unsigned char *guard = (volatile unsigned char *)stack - 1;
-    if (prctl(PR_SET_DUMPABLE, 0L, 0L, 0L, 0L) != 0)
+    /* Let waitpid observe the fault when a sanitizer is active. */
+    if (signal(SIGSEGV, SIG_DFL) == SIG_ERR ||
+        prctl(PR_SET_DUMPABLE, 0L, 0L, 0L, 0L) != 0)
       _exit(1);
     (void)*guard;
     _exit(0);
