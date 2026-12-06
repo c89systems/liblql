@@ -169,7 +169,8 @@ The source archive reconstruction runs the optimized native suite. The matrix
 supplies final-byte verification, including the native SDK and CLI.
 `make prerelease` requires the full target matrix. Target selection through
 `LQL_RELEASE_TARGETS` is available for standalone matrix preparation with a
-dedicated `LQL_DIST_DIR` under `build/`.
+dedicated `LQL_DIST_DIR` under `build/`. Its `SELECTED-SHA256` manifest records
+ownership for subsequent refreshes.
 `TEST_ALL_GATES` selects local checks for `make test-all`. The prerelease and
 final release graphs use the standard gate list.
 Host version/tag/source-packaging behavior runs once; five small cache-routing

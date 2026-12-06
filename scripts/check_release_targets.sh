@@ -73,8 +73,8 @@ if [ "$clean_cmd" != "${tab}@\$(MAKE) clean" ]; then
   exit 1
 fi
 
-if [ "$pipeline_cmd" != "${tab}@\$(MAKE) release-pipeline" ]; then
-  printf 'release target check: release must invoke shared release-pipeline after clean\n' >&2
+if [ "$pipeline_cmd" != "${tab}@\$(MAKE) release-pipeline LQL_DIST_DIR=dist" ]; then
+  printf 'release target check: release must invoke the shared pipeline with dist after clean\n' >&2
   exit 1
 fi
 

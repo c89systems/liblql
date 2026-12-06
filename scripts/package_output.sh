@@ -2,6 +2,10 @@
 
 lql_linux_release_targets='x86_64-linux-gnu x86_64-linux-musl aarch64-linux-gnu aarch64-linux-musl armhf-linux-gnu armhf-linux-musl'
 lql_darwin_release_target=arm64-apple-darwin
+lql_source_stage=${LQL_SOURCE_PACKAGE_BUILD_DIR:-build/package-source}
+lql_source_version_stage=build/package-source-version
+lql_lua_stage=${LQL_LUA_PACKAGE_BUILD_DIR:-build/package-lua}
+lql_lua_version_stage=build/package-lua-version
 
 # Select the output contract before a packager prepares tools or stages files.
 lql_package_output() {
@@ -28,12 +32,21 @@ lql_package_output() {
   fi
   case "$1" in
     release)
-      for manifest in "$dist_dir"/liblql-*-BINARY-SHA256; do
+      for manifest in "$dist_dir"/liblql-*-BINARY-SHA256 "$dist_dir"/liblql-*-SELECTED-SHA256; do
         if [ -e "$manifest" ] || [ -L "$manifest" ]; then
-          printf 'package: release output contains a binary rehearsal manifest: %s\n' "$manifest" >&2
+          printf 'package: release output contains a rehearsal manifest: %s\n' "$manifest" >&2
           return 1
         fi
       done
+      ;;
+    selected)
+      case "$release_dir" in
+        "$root/build/"*) ;;
+        *) printf '%s\n' 'package matrix: selected targets need a dedicated LQL_DIST_DIR under build/' >&2; return 1 ;;
+      esac
+      dist_dir=$release_dir
+      checksum_suffix=SELECTED-SHA256
+      lql_check_rehearsal_inventory selected || return 1
       ;;
     binary)
       case "$binary_dir" in
@@ -50,7 +63,7 @@ lql_package_output() {
       fi
       package_stage=$dist_dir/stage
       checksum_suffix=BINARY-SHA256
-      lql_check_binary_inventory || return 1
+      lql_check_rehearsal_inventory binary || return 1
       ;;
     *) printf 'package: unknown output scope: %s\n' "$1" >&2; return 1 ;;
   esac
@@ -63,6 +76,16 @@ lql_paths_overlap() {
   return 1
 }
 
+lql_release_artifact_names() (
+  version=$1
+  shift
+  printf '%s\n' "liblql-$version.tar.gz" "liblql-lua-$version.tar.gz" \
+    "liblql-$version-1.rockspec" "liblql-$version-1.src.rock"
+  for target do
+    printf '%s\n' "liblql-$version-$target.tar.gz" "clql-$version-$target.tar.gz"
+  done
+)
+
 lql_release_manifest_is_complete() (
   manifest=$1
   version=${manifest##*/liblql-}
@@ -72,21 +95,26 @@ lql_release_manifest_is_complete() (
   if printf '%s\n' "$listed" | grep -q -- "-$lql_darwin_release_target\.tar\.gz\$"; then
     targets="$targets $lql_darwin_release_target"
   fi
-  expected=$(
-    printf '%s\n' "liblql-$version.tar.gz" "liblql-lua-$version.tar.gz" \
-      "liblql-$version-1.rockspec" "liblql-$version-1.src.rock"
-    for target in $targets; do
-      printf '%s\n' "liblql-$version-$target.tar.gz" "clql-$version-$target.tar.gz"
-    done
-  )
-  [ "$listed" = "$(printf '%s\n' "$expected" | LC_ALL=C sort)" ]
+  [ "$listed" = "$(lql_release_artifact_names "$version" $targets | LC_ALL=C sort)" ]
 )
 
 lql_source_package_output() {
+  case "$3" in
+    release|selected) ;;
+    *) printf 'package: unsupported source package scope: %s\n' "$3" >&2; return 1 ;;
+  esac
+  if [ "$3" = selected ] && [ "$checksum_mode" != append ]; then
+    printf '%s\n' 'selected rehearsal: stage the matrix before appending source artifacts' >&2
+    return 1
+  fi
   if [ "$checksum_mode" != append ]; then
     LQL_DIST_DIR=${LQL_DIST_DIR:-$1}
   fi
-  lql_package_output release || return 1
+  lql_package_output "$3" || return 1
+  if [ "$3" = selected ] && [ -z "$rehearsal_manifest" ]; then
+    printf '%s\n' 'selected rehearsal: stage the matrix before appending source artifacts' >&2
+    return 1
+  fi
   if [ "$checksum_mode" != append ]; then
     case "$release_dir" in
       "$root/build/"*) ;;
@@ -126,7 +154,8 @@ lql_check_package_workspace() (
   sh "$root/scripts/check_owned_path.sh" --no-symlinks "$1" || exit 1
   if [ -d "$workspace" ]; then
     existing_manifest=$(find "$workspace" \
-      \( -name 'liblql-*-CHECKSUMS' -o -name 'liblql-*-BINARY-SHA256' \) -print -quit) || exit 1
+      \( -name 'liblql-*-CHECKSUMS' -o -name 'liblql-*-BINARY-SHA256' \
+         -o -name 'liblql-*-SELECTED-SHA256' \) -print -quit) || exit 1
     if [ -n "$existing_manifest" ]; then
       printf 'package: workspace contains a package manifest: %s\n' "$existing_manifest" >&2
       exit 1
@@ -139,56 +168,65 @@ lql_reset_package_workspace() {
   sh "$root/scripts/remove_path.sh" "$1"
 }
 
-lql_binary_owns() {
-  [ -n "$binary_manifest" ] &&
-    awk -v name="$1" '$2 == name { found = 1 } END { exit !found }' "$binary_manifest"
+lql_rehearsal_owns() {
+  [ -n "$rehearsal_manifest" ] &&
+    awk -v name="$1" '$2 == name { found = 1 } END { exit !found }' "$rehearsal_manifest"
 }
 
-lql_check_binary_inventory() {
-  binary_manifest=
-  binary_sdk=
-  binary_cli=
-  set -- "$dist_dir"/liblql-*-BINARY-SHA256
+lql_check_rehearsal_inventory() {
+  rehearsal_kind=$1
+  rehearsal_manifest=
+  set -- "$dist_dir"/liblql-*-$checksum_suffix
   if [ -e "$1" ] || [ -L "$1" ]; then
     if [ "$#" -ne 1 ] || [ ! -f "$1" ] || [ -L "$1" ]; then
-      printf 'binary rehearsal: invalid manifest in %s\n' "$dist_dir" >&2
+      printf '%s rehearsal: invalid manifest in %s\n' "$rehearsal_kind" "$dist_dir" >&2
       return 1
     fi
-    binary_manifest=$1
-    binary_version=${1##*/liblql-}
-    binary_version=${binary_version%-BINARY-SHA256}
-    binary_sdk=liblql-$binary_version-x86_64-linux-gnu.tar.gz
-    binary_cli=clql-$binary_version-x86_64-linux-gnu.tar.gz
-    if ! awk -v sdk="$binary_sdk" -v cli="$binary_cli" \
-      '$2 != sdk && $2 != cli { exit 1 }' "$binary_manifest"; then
-      printf 'binary rehearsal: invalid inventory in %s\n' "$binary_manifest" >&2
+    rehearsal_manifest=$1
+    rehearsal_version=${1##*/liblql-}
+    rehearsal_version=${rehearsal_version%-"$checksum_suffix"}
+    if ! expr "$rehearsal_version" : '[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*$' >/dev/null; then
+      printf '%s rehearsal: invalid manifest version: %s\n' "$rehearsal_kind" "$rehearsal_manifest" >&2
+      return 1
+    fi
+    if [ "$rehearsal_kind" = binary ]; then
+      allowed=$(printf '%s\n' "liblql-$rehearsal_version-x86_64-linux-gnu.tar.gz" \
+        "clql-$rehearsal_version-x86_64-linux-gnu.tar.gz")
+    else
+      allowed=$(lql_release_artifact_names "$rehearsal_version" \
+        $lql_linux_release_targets "$lql_darwin_release_target")
+    fi
+    if ! awk -v allowed="$allowed" '
+      BEGIN { n = split(allowed, names, "\n"); for (i = 1; i <= n; i++) owned[names[i]] = 1 }
+      !($2 in owned) || seen[$2]++ { exit 1 }
+    ' "$rehearsal_manifest"; then
+      printf '%s rehearsal: invalid inventory in %s\n' "$rehearsal_kind" "$rehearsal_manifest" >&2
       return 1
     fi
   fi
 
   for payload in "$dist_dir"/liblql-*.tar.gz "$dist_dir"/clql-*.tar.gz \
+    "$dist_dir"/liblql-*-BINARY-SHA256 "$dist_dir"/liblql-*-SELECTED-SHA256 \
     "$dist_dir"/liblql-*-CHECKSUMS "$dist_dir"/liblql-*-1.rockspec \
     "$dist_dir"/liblql-*-1.src.rock; do
     [ -e "$payload" ] || [ -L "$payload" ] || continue
-    if [ -f "$payload" ] && [ ! -L "$payload" ] && lql_binary_owns "${payload##*/}"; then
+    [ "$payload" != "$rehearsal_manifest" ] || continue
+    if [ -f "$payload" ] && [ ! -L "$payload" ] && lql_rehearsal_owns "${payload##*/}"; then
       continue
     fi
-    printf 'binary rehearsal: output contains an artifact outside the binary inventory: %s\n' \
-      "$payload" >&2
+    printf '%s rehearsal: output contains an artifact outside its inventory: %s\n' \
+      "$rehearsal_kind" "$payload" >&2
     return 1
   done
 }
 
-lql_reset_binary_inventory() {
-  for payload in "$binary_sdk" "$binary_cli"; do
-    if [ -n "$payload" ] && lql_binary_owns "$payload"; then
-      sh scripts/remove_path.sh "$dist_dir/$payload" || return 1
-    fi
-  done
-  if [ -n "$binary_manifest" ]; then
-    sh scripts/remove_path.sh "$binary_manifest"
-  fi
-}
+lql_reset_rehearsal_inventory() (
+  [ -n "$rehearsal_manifest" ] || exit 0
+  awk '{print $2}' "$rehearsal_manifest" | while IFS= read -r payload; do
+    rm -f -- "$dist_dir/$payload" || exit 1
+  done || exit 1
+  rm -f -- "$rehearsal_manifest"
+)
 
 lql_check_package_destinations() (
   for path do
@@ -216,13 +254,34 @@ lql_write_package() (
   trap 'sh scripts/remove_path.sh "$pending"' EXIT
 
   sh scripts/create_tar_gz.sh "$package_stage" "$pending/$archive_name" "$3" || exit $?
-  if [ "$4" = append ] && [ -f "$checksums" ]; then
-    awk -v file="$archive_name" '$2 != file' "$checksums" >"$pending/checksums"
+  lql_publish_package_files "$pending" "$checksums" "$4" "$archive_name"
+)
+
+lql_publish_package_files() (
+  pending=$1
+  checksums=$2
+  mode=$3
+  shift 3
+  lql_check_package_destinations "$checksums" || exit 1
+  if [ "$checksum_suffix" = SELECTED-SHA256 ] && [ "$mode" = append ] && [ ! -f "$checksums" ]; then
+    printf 'selected rehearsal: missing matching manifest for append: %s\n' "$checksums" >&2
+    exit 1
   fi
-  (cd "$pending" && sha256sum "$archive_name") >>"$pending/checksums"
+  for artifact do
+    lql_check_package_destinations "$dist_dir/$artifact" || exit 1
+  done
+  if [ "$mode" = append ] && [ -f "$checksums" ]; then
+    awk -v files="$*" '
+      BEGIN { n = split(files, names, " "); for (i = 1; i <= n; i++) replace[names[i]] = 1 }
+      !($2 in replace)
+    ' "$checksums" >"$pending/checksums" || exit 1
+  fi
+  (cd "$pending" && sha256sum -- "$@") >>"$pending/checksums" || exit 1
 
   # Record ownership before the archive becomes visible. A retry can reset
   # the inventory even if publishing the archive fails.
   mv -fT -- "$pending/checksums" "$checksums" || exit $?
-  mv -fT -- "$pending/$archive_name" "$archive"
+  for artifact do
+    mv -fT -- "$pending/$artifact" "$dist_dir/$artifact" || exit $?
+  done
 )

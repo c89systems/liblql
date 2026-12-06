@@ -8,7 +8,12 @@ cd "$root"
 
 project=liblql
 target_arg=${1:-all}
-case "$target_arg" in archives|privacy) target_arg=all ;; esac
+scope=release
+case "$target_arg" in
+  archives|privacy) target_arg=all ;;
+  binary) scope=binary ;;
+  selected) scope=selected; target_arg=all ;;
+esac
 . scripts/package_output.sh
 expected_uploads=
 actual_uploads=
@@ -27,7 +32,7 @@ if [ "$target_arg" = binary ]; then
   lql_package_output binary
   work=$dist_dir/verify
 else
-  lql_package_output release
+  lql_package_output "$scope"
   default_work=build/package-verify
   if [ "$target_arg" = qemu ]; then
     default_work=build/package-qemu-smoke
@@ -102,7 +107,7 @@ if [ "$listed" != "$release_artifacts" ]; then
   printf 'listed:\n%s\nartifacts:\n%s\n' "$listed" "$release_artifacts" >&2
   exit 1
 fi
-if [ "$target_arg" != binary ]; then
+if [ "$scope" = release ]; then
   expected_uploads=$(mktemp "$root/build/tmp/liblql-release-uploads.XXXXXX")
   actual_uploads=$(mktemp "$root/build/tmp/liblql-release-uploads.XXXXXX")
   {

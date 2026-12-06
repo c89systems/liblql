@@ -327,7 +327,7 @@ release:
 	@sh scripts/check_release_commit.sh
 	@$(MAKE) lifecycle-version-contract
 	@$(MAKE) clean
-	@$(MAKE) release-pipeline
+	@$(MAKE) release-pipeline LQL_DIST_DIR=dist
 
 print-release-version:
 	@sh scripts/release_version.sh

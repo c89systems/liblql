@@ -9,28 +9,23 @@ case "${1:-}" in
   --check-inputs) check_only=1 ;;
   *) printf 'package matrix: unknown option: %s\n' "$1" >&2; exit 1 ;;
 esac
-project=liblql
 . scripts/package_output.sh
-lql_package_output release
+scope=release
+if [ -n "${LQL_RELEASE_TARGETS:-}" ]; then
+  scope=selected
+fi
+lql_package_output "$scope"
+# Resolve output and validate the staging inputs before starting any producer.
+export LQL_DIST_DIR="$release_dir"
+sh scripts/check_owned_path.sh --no-symlinks "$package_stage"
+verify_dir=${LQL_PACKAGE_VERIFY_DIR:-build/package-verify}
+lql_check_package_scratch "$lql_source_stage" "$lql_source_version_stage" \
+  "$lql_lua_stage" "$lql_lua_version_stage" "$verify_dir"
+lql_check_package_workspace "$verify_dir"
 linux_targets=$lql_linux_release_targets
 targets=${LQL_RELEASE_TARGETS:-$linux_targets}
 darwin=$lql_darwin_release_target
 
-if [ -n "${LQL_RELEASE_TARGETS:-}" ]; then
-  case "$release_dir" in
-    "$root/build/"*) ;;
-    *) printf '%s\n' 'package matrix: selected targets need a dedicated LQL_DIST_DIR under build/' >&2; exit 1 ;;
-  esac
-  # Use the same physical directory for inventory checks and every producer.
-  export LQL_DIST_DIR="$release_dir"
-  for manifest in "$LQL_DIST_DIR"/liblql-*-CHECKSUMS; do
-    [ -f "$manifest" ] || continue
-    if lql_release_manifest_is_complete "$manifest"; then
-      printf '%s\n' 'package matrix: selected targets cannot replace a complete release inventory' >&2
-      exit 1
-    fi
-  done
-fi
 set -f
 set -- $targets
 set +f
@@ -55,7 +50,7 @@ case "$seen" in
     }
     ;;
   *)
-    if [ -z "${LQL_RELEASE_TARGETS:-}" ]; then
+    if [ "$scope" = release ]; then
       if scripts/cpkt-toolchains.sh discover "$darwin" | grep -q '^status=ready$'; then
         set -- "$@" "$darwin"
       else
@@ -69,11 +64,15 @@ esac
 mode=reset
 for target do
   printf 'package matrix: building %s\n' "$target"
-  LQL_PACKAGE_CHECKSUM_MODE=$mode sh scripts/package.sh "$target" release sdk-and-cli
+  LQL_PACKAGE_CHECKSUM_MODE=$mode sh scripts/package.sh "$target" "$scope" sdk-and-cli
   mode=append
 done
 
-LQL_PACKAGE_CHECKSUM_MODE=append sh scripts/package_source.sh
-LQL_PACKAGE_CHECKSUM_MODE=append sh scripts/package_lua.sh
+LQL_PACKAGE_CHECKSUM_MODE=append sh scripts/package_source.sh "$scope"
+LQL_PACKAGE_CHECKSUM_MODE=append sh scripts/package_lua.sh "$scope"
 
-sh scripts/package-verify.sh all
+if [ "$scope" = selected ]; then
+  sh scripts/package-verify.sh selected
+else
+  sh scripts/package-verify.sh all
+fi

@@ -13,6 +13,11 @@ cat >"$work/step" <<'STEP'
 #!/bin/sh
 name=${0##*/}
 case "$name" in
+  run_linux_release_matrix.sh)
+    if [ "${FIXTURE_FINAL_RELEASE:-0}" = 1 ]; then
+      [ "$LQL_DIST_DIR" = dist ] && [ ! -L build/final-release-link ] || exit 81
+    fi
+    ;;
   package.sh|package-verify.sh)
     root=$(pwd -P)
     . scripts/package_output.sh
@@ -91,6 +96,22 @@ for step in check_direct_parity_smoke.sh check_direct_parity_matrix.sh; do
   [[ $(count run_linux_release_matrix.sh) == 0 ]] || fail 'packaged after a failed gate'
 done
 unset FAIL_STEP
+cat >"$checkout/scripts/check_release_commit.sh" <<'RELEASE'
+#!/bin/sh
+test "$(realpath -m -- "$LQL_DIST_DIR")" = "$(pwd -P)/dist"
+RELEASE
+cat >"$checkout/scripts/clean.sh" <<'CLEAN'
+#!/bin/sh
+set -eu
+test -L build/final-release-link
+unlink build/final-release-link
+CLEAN
+chmod +x "$checkout/scripts/clean.sh"
+ln -s ../dist "$checkout/build/final-release-link"
+FIXTURE_FINAL_RELEASE=1 make --no-print-directory -C "$checkout" release \
+  LQL_DIST_DIR=build/final-release-link >"$work/release.log" 2>&1 || {
+  cat "$work/release.log"; fail 'release lost its destination after cleanup';
+}
 : >"$TRACE"
 if make --no-print-directory -C "$checkout" prerelease \
   TEST_ALL_GATES="$gates" LQL_RELEASE_TARGETS=x86_64-linux-musl >"$work/make.log" 2>&1; then
@@ -149,6 +170,7 @@ cp "$root/scripts/"{package_matrix.sh,package_source.sh,package_lua.sh} "$checko
 (
   cd "$checkout"
   root=$checkout
+  unset LQL_PACKAGE_VERIFY_DIR LQL_SOURCE_PACKAGE_BUILD_DIR LQL_LUA_PACKAGE_BUILD_DIR
   export LQL_DIST_DIR=dist LQL_BINARY_PACKAGE_DIR=build/rehearsal
   . scripts/package_output.sh
   lql_package_output binary
@@ -164,8 +186,8 @@ cp "$root/scripts/"{package_matrix.sh,package_source.sh,package_lua.sh} "$checko
   printf 'digest  %s\n' "$sdk" >"$dist_dir/liblql-0.4.1-BINARY-SHA256"
   printf 'unrelated output\n' >"$dist_dir/keep"
   lql_package_output binary
-  lql_reset_binary_inventory
-  [[ ! -e "$dist_dir/$sdk" && ! -e "$binary_manifest" ]] || fail 'left owned artifacts after reset'
+  lql_reset_rehearsal_inventory
+  [[ ! -e "$dist_dir/$sdk" && ! -e "$rehearsal_manifest" ]] || fail 'left owned artifacts after reset'
   grep -Fx 'unrelated output' "$dist_dir/keep" >/dev/null
 
   mkdir -p "$package_stage/payload" "$work/fail-gzip"
@@ -230,6 +252,23 @@ cp "$root/scripts/"{package_matrix.sh,package_source.sh,package_lua.sh} "$checko
   LQL_DIST_DIR=build/selected LQL_RELEASE_TARGETS=x86_64-linux-gnu \
     sh scripts/package_matrix.sh --check-inputs
   [[ ! -e build/selected ]] || fail 'matrix input check created outputs'
+  for output in build/package-source build/package-source-version build/package-lua \
+    build/package-lua-version build/package-verify; do
+    : >"$TRACE"
+    if make --no-print-directory release-matrix LQL_RELEASE_TARGETS=x86_64-linux-gnu \
+      LQL_DIST_DIR="$output" >"$work/overlap.log" 2>&1; then
+      fail "matrix accepted output in a staging workspace: $output"
+    fi
+    grep -Fq 'scratch overlaps package output' "$work/overlap.log" || fail 'missing matrix overlap diagnostic'
+    [[ ! -s "$TRACE" && ! -e "$output" ]] || fail 'matrix touched output before rejecting overlap'
+  done
+  for setting in LQL_SOURCE_PACKAGE_BUILD_DIR LQL_LUA_PACKAGE_BUILD_DIR LQL_PACKAGE_VERIFY_DIR; do
+    if env "$setting=build/selected" LQL_DIST_DIR=build/selected LQL_RELEASE_TARGETS=x86_64-linux-gnu \
+      sh scripts/package_matrix.sh --check-inputs >"$work/overlap.log" 2>&1; then
+      fail "matrix accepted output overlapping $setting"
+    fi
+    grep -Fq 'scratch overlaps package output' "$work/overlap.log" || fail 'missing matrix override diagnostic'
+  done
   for product in SOURCE LUA; do
     if env LQL_DIST_DIR=build/selected "LQL_${product}_PACKAGE_BUILD_DIR=build/selected" \
       sh "scripts/package_${product,,}.sh" >"$work/overlap.log" 2>&1; then
@@ -299,6 +338,12 @@ cp "$root/scripts/"{package_matrix.sh,package_source.sh,package_lua.sh} "$checko
   fi
   grep -Fq 'workspace contains a package manifest' "$work/overlap.log" || fail 'missing nested manifest diagnostic'
   (cd build/previous/rehearsal && sha256sum -c "${checksums##*/}") >/dev/null
+  if LQL_PACKAGE_VERIFY_DIR=build/previous LQL_BINARY_PACKAGE_DIR=build/another \
+    LQL_DIST_DIR=build/selected LQL_RELEASE_TARGETS=x86_64-linux-gnu \
+    sh scripts/package_matrix.sh --check-inputs >"$work/overlap.log" 2>&1; then
+    fail 'matrix preflight accepted a previous inventory in its verification workspace'
+  fi
+  grep -Fq 'workspace contains a package manifest' "$work/overlap.log" || fail 'missing matrix workspace diagnostic'
 
   # A Linux-only matrix has the same filenames as a release prepared without
   # Darwin. Its location determines whether it can be listed for upload.
@@ -327,7 +372,7 @@ cp "$root/scripts/"{package_matrix.sh,package_source.sh,package_lua.sh} "$checko
       LQL_DIST_DIR="$output" >"$work/overlap.log" 2>&1; then
       fail "selected matrix accepted a complete inventory: $output"
     fi
-    grep -Fq 'selected targets cannot replace a complete release inventory' "$work/overlap.log" ||
+    grep -Fq 'output contains an artifact outside its inventory' "$work/overlap.log" ||
       fail 'missing complete inventory diagnostic'
     [[ ! -s "$TRACE" ]] || fail 'selected matrix started producers before rejecting its output'
   done
@@ -337,6 +382,21 @@ cp "$root/scripts/"{package_matrix.sh,package_source.sh,package_lua.sh} "$checko
   cp "$linux_inventory/"* dist/
   make --no-print-directory release-upload-list LQL_DIST_DIR=dist >"$work/upload-list"
   [[ $(wc -l <"$work/upload-list") == 17 ]] || fail 'complete release upload list lost artifacts'
+
+  mv "$linux_inventory/$manifest" "$linux_inventory/liblql-0.4.1-SELECTED-SHA256"
+  LQL_DIST_DIR=build/linux-matrix-alias LQL_RELEASE_TARGETS="$lql_linux_release_targets" \
+    sh scripts/package_matrix.sh --check-inputs || fail 'Linux-only matrix could not refresh its inventory'
+  if LQL_DIST_DIR="$linux_inventory" sh scripts/package_matrix.sh --check-inputs >"$work/overlap.log" 2>&1; then
+    fail 'full release matrix accepted an existing selected inventory'
+  fi
+  grep -Fq 'release output contains a rehearsal manifest' "$work/overlap.log" || fail 'missing matrix scope diagnostic'
+  mkdir build/invalid-manifest
+  : >build/invalid-manifest/liblql-unknown-SELECTED-SHA256
+  if LQL_DIST_DIR=build/invalid-manifest LQL_RELEASE_TARGETS=x86_64-linux-gnu \
+    sh scripts/package_matrix.sh --check-inputs >"$work/overlap.log" 2>&1; then
+    fail 'selected matrix accepted a manifest without a release version'
+  fi
+  grep -Fq 'invalid manifest version' "$work/overlap.log" || fail 'missing invalid manifest version diagnostic'
 )
 
 # Keep every heap scenario, the reused pass, and the eight-repeat sentinel.

@@ -7,9 +7,9 @@ cd "$root"
 project=liblql
 . scripts/package_output.sh
 checksum_mode=${LQL_PACKAGE_CHECKSUM_MODE:-reset}
-lql_source_package_output build/package-lua-rehearsal lua
-build_dir=${LQL_LUA_PACKAGE_BUILD_DIR:-build/package-lua}
-version_build=build/package-lua-version
+lql_source_package_output build/package-lua-rehearsal lua "${1:-release}"
+build_dir=$lql_lua_stage
+version_build=$lql_lua_version_stage
 lql_check_package_scratch "$build_dir" "$version_build"
 version_header=$version_build/generated/include/lql/version.h
 
@@ -32,7 +32,7 @@ stage=$build_dir/$root_name
 source_archive=$dist_dir/$root_name.tar.gz
 rockspec=$dist_dir/$project-$version-1.rockspec
 src_rock=$dist_dir/$project-$version-1.src.rock
-checksums=$dist_dir/$project-$version-CHECKSUMS
+checksums=$dist_dir/$project-$version-$checksum_suffix
 lql_check_package_destinations "$source_archive" "$rockspec" "$src_rock" "$checksums"
 
 lql_reset_package_workspace "$stage"
@@ -42,35 +42,25 @@ if [ "$checksum_mode" != "append" ]; then
   lql_reset_release_inventory
 fi
 
+pending=$(mktemp -d "$(realpath -m -- "$dist_dir")/.package.XXXXXXXX")
+trap 'sh scripts/remove_path.sh "$pending"' EXIT
 sh scripts/render_release_rockspec.sh \
-  "$version" "$root_name.tar.gz" "$root_name" "$rockspec"
+  "$version" "$root_name.tar.gz" "$root_name" "$pending/${rockspec##*/}"
 sh scripts/stage_lua_rock_sources.sh \
-  "$stage" "$version" "$version_header" "$rockspec"
+  "$stage" "$version" "$version_header" "$pending/${rockspec##*/}"
 
-sh scripts/create_tar_gz.sh "$build_dir" "$source_archive" "$root_name"
+sh scripts/create_tar_gz.sh "$build_dir" "$pending/${source_archive##*/}" "$root_name"
 
 mkdir -p "$build_dir/rockpack"
-cp "$rockspec" "$source_archive" "$build_dir/rockpack/"
+cp "$pending/${rockspec##*/}" "$pending/${source_archive##*/}" "$build_dir/rockpack/"
 chmod 644 "$build_dir/rockpack/"*
 TZ=UTC touch -t 198001010000.00 "$build_dir/rockpack/"*
-sh scripts/remove_path.sh "$src_rock"
 (
   cd "$build_dir/rockpack"
-  zip -X -q "../$(basename "$src_rock")" \
-    "$(basename "$rockspec")" "$(basename "$source_archive")"
+  zip -X -q "$pending/${src_rock##*/}" "${rockspec##*/}" "${source_archive##*/}"
 )
-cp "$build_dir/$(basename "$src_rock")" "$src_rock"
-
-(
-  cd "$dist_dir"
-  if [ "$checksum_mode" = "append" ]; then
-    sha256sum "$(basename "$source_archive")" "$(basename "$rockspec")" \
-      "$(basename "$src_rock")" >>"$(basename "$checksums")"
-  else
-    sha256sum "$(basename "$source_archive")" "$(basename "$rockspec")" \
-      "$(basename "$src_rock")" >"$(basename "$checksums")"
-  fi
-)
+lql_publish_package_files "$pending" "$checksums" "$checksum_mode" \
+  "${source_archive##*/}" "${rockspec##*/}" "${src_rock##*/}"
 
 printf 'package lua: wrote %s, %s, and %s\n' \
   "$source_archive" "$rockspec" "$src_rock"

@@ -7,9 +7,9 @@ cd "$root"
 project=liblql
 . scripts/package_output.sh
 checksum_mode=${LQL_PACKAGE_CHECKSUM_MODE:-reset}
-lql_source_package_output build/package-source-rehearsal source
-build_dir=${LQL_SOURCE_PACKAGE_BUILD_DIR:-build/package-source}
-version_build=build/package-source-version
+lql_source_package_output build/package-source-rehearsal source "${1:-release}"
+build_dir=$lql_source_stage
+version_build=$lql_source_version_stage
 lql_check_package_scratch "$build_dir" "$version_build"
 version_header=$version_build/generated/include/lql/version.h
 
@@ -30,7 +30,7 @@ fi
 root_name=$project-$version
 stage=$build_dir/$root_name
 archive=$dist_dir/$root_name.tar.gz
-checksums=$dist_dir/$project-$version-CHECKSUMS
+checksums=$dist_dir/$project-$version-$checksum_suffix
 lql_check_package_destinations "$archive" "$checksums"
 manifest_tmp=$build_dir/source-files.txt
 
@@ -88,15 +88,7 @@ printf '%s\n' "$version" >"$stage/VERSION"
   printf '%s\n' VERSION RELEASE_MANIFEST
 } | sort -u >"$stage/RELEASE_MANIFEST"
 
-sh scripts/create_tar_gz.sh "$build_dir" "$archive" "$root_name"
-
-(
-  cd "$dist_dir"
-  if [ "$checksum_mode" = "append" ]; then
-    sha256sum "$(basename "$archive")" >>"$(basename "$checksums")"
-  else
-    sha256sum "$(basename "$archive")" >"$(basename "$checksums")"
-  fi
-)
+package_stage=$build_dir
+lql_write_package "$archive" "$checksums" "$root_name" "$checksum_mode"
 
 printf 'package source: wrote %s\n' "$archive"

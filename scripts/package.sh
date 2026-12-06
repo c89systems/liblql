@@ -63,18 +63,20 @@ archive=$dist_dir/$root_name.tar.gz
 checksums=$dist_dir/$project-$version-$checksum_suffix
 
 if [ "$products" = cli ]; then
-  if [ "$binary_manifest" != "$checksums" ] || [ ! -f "$archive" ] ||
-     ! lql_binary_owns "$root_name.tar.gz"; then
+  if [ "$rehearsal_manifest" != "$checksums" ] || [ ! -f "$archive" ] ||
+     ! lql_rehearsal_owns "$root_name.tar.gz"; then
     printf '%s\n' 'binary rehearsal: build and stage the SDK before appending the CLI' >&2
     exit 1
   fi
 else
   lql_reset_package_workspace "$stage"
   mkdir -p "$dist_dir" "$(dirname "$stage")"
-  if [ "$checksum_suffix" = BINARY-SHA256 ]; then
-    lql_reset_binary_inventory
-  elif [ "$checksum_mode" != "append" ]; then
-    lql_reset_release_inventory
+  if [ "$checksum_mode" != append ]; then
+    if [ "$scope" = release ]; then
+      lql_reset_release_inventory
+    else
+      lql_reset_rehearsal_inventory
+    fi
   fi
   CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install "$build_dir" --prefix "$stage"
   lql_write_package "$archive" "$checksums" "$root_name" "$checksum_mode"
