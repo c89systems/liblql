@@ -99,11 +99,6 @@ if grep -a -n -F "$repo" "$manifest" >/dev/null ||
   exit 1
 fi
 
-(
-  cd "$dist_dir"
-  sha256sum -c "$(basename "$manifest")" >/dev/null
-)
-
 listed=$(awk '{print $2}' "$manifest" | sort)
 if [ "$target_arg" = all ] && [ "$#" -gt 0 ]; then
   expected=$(lql_release_artifact_names "$version" "$@" | sort)
@@ -112,15 +107,7 @@ if [ "$target_arg" = all ] && [ "$#" -gt 0 ]; then
     exit 1
   fi
 fi
-release_artifacts=$(find "$dist_dir" -maxdepth 1 -type f \
-  \( -name "$project-*.tar.gz" -o -name "clql-*.tar.gz" -o \
-     -name "$project-*-1.rockspec" -o \
-     -name "$project-*-1.src.rock" \) -printf '%f\n' | sort)
-if [ "$listed" != "$release_artifacts" ]; then
-  printf 'package verify: checksum manifest does not match release artifacts\n' >&2
-  printf 'listed:\n%s\nartifacts:\n%s\n' "$listed" "$release_artifacts" >&2
-  exit 1
-fi
+lql_verify_package_manifest "$manifest"
 if [ "$scope" = release ]; then
   expected_uploads=$(mktemp "$root/build/tmp/liblql-release-uploads.XXXXXX")
   actual_uploads=$(mktemp "$root/build/tmp/liblql-release-uploads.XXXXXX")

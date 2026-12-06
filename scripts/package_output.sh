@@ -97,6 +97,24 @@ lql_release_manifest_is_complete() (
   [ "$listed" = "$(lql_release_artifact_names "$version" $targets | LC_ALL=C sort)" ]
 )
 
+lql_verify_package_manifest() (
+  manifest=$1
+  listed=$({ printf 'f %s\n' "${manifest##*/}"; awk '{print "f " $2}' "$manifest"; } | LC_ALL=C sort)
+  artifacts=$(find "$dist_dir" -maxdepth 1 \
+    \( -name 'liblql-*.tar.gz' -o -name 'clql-*.tar.gz' -o \
+       -name 'liblql-*-1.rockspec' -o -name 'liblql-*-1.src.rock' -o \
+       -name 'liblql-*-CHECKSUMS' -o -name 'liblql-*-BINARY-SHA256' -o \
+       -name 'liblql-*-SELECTED-SHA256' \) \
+    -printf '%y %f\n' | LC_ALL=C sort)
+  if [ "$listed" != "$artifacts" ]; then
+    printf 'package verify: checksum manifest does not match release artifacts\n' >&2
+    printf 'listed:\n%s\nartifacts:\n%s\n' "$listed" "$artifacts" >&2
+    exit 1
+  fi
+  cd "$dist_dir" || exit 1
+  sha256sum --strict -c -- "${manifest##*/}" >/dev/null
+)
+
 lql_source_package_output() {
   case "$3" in
     release|selected) ;;

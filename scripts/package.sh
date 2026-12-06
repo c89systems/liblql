@@ -57,20 +57,32 @@ if [ -z "$version" ]; then
   exit 1
 fi
 
-root_name=$project-$version-$target
-stage=$package_stage/$root_name
-archive=$dist_dir/$root_name.tar.gz
+sdk_root=$project-$version-$target
+cli_root=clql-$version-$target
+sdk_archive=$dist_dir/$sdk_root.tar.gz
+cli_archive=$dist_dir/$cli_root.tar.gz
 checksums=$dist_dir/$project-$version-$checksum_suffix
 
 if [ "$products" = cli ]; then
-  if [ "$rehearsal_manifest" != "$checksums" ] || [ ! -f "$archive" ] ||
-     ! lql_rehearsal_owns "$root_name.tar.gz"; then
+  if [ "$rehearsal_manifest" != "$checksums" ] || [ ! -f "$sdk_archive" ] ||
+     ! lql_rehearsal_owns "$sdk_root.tar.gz"; then
     printf '%s\n' 'binary rehearsal: build and stage the SDK before appending the CLI' >&2
     exit 1
   fi
-else
-  lql_reset_package_workspace "$stage"
-  mkdir -p "$dist_dir" "$(dirname "$stage")"
+fi
+
+lql_check_package_workspace "$package_stage"
+mkdir -p "$dist_dir" "$package_stage"
+package_stage=$(mktemp -d "$package_stage/run.XXXXXXXX")
+trap 'sh scripts/remove_path.sh "$package_stage"' EXIT
+if [ "$products" != cli ]; then
+  CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install "$build_dir" --prefix "$package_stage/$sdk_root"
+fi
+if [ "$products" != sdk ]; then
+  CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install "$build_dir" --prefix "$package_stage/$cli_root" --component clql
+fi
+
+if [ "$products" != cli ]; then
   if [ "$checksum_mode" != append ]; then
     if [ "$scope" = release ]; then
       lql_reset_release_inventory
@@ -78,17 +90,11 @@ else
       lql_reset_rehearsal_inventory
     fi
   fi
-  CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install "$build_dir" --prefix "$stage"
-  lql_write_package "$archive" "$checksums" "$root_name" "$checksum_mode"
-  printf 'package: wrote %s and %s\n' "$archive" "$checksums"
+  lql_write_package "$sdk_archive" "$checksums" "$sdk_root" "$checksum_mode"
+  printf 'package: wrote %s and %s\n' "$sdk_archive" "$checksums"
 fi
 
 if [ "$products" != sdk ]; then
-  root_name=clql-$version-$target
-  stage=$package_stage/$root_name
-  archive=$dist_dir/$root_name.tar.gz
-  lql_reset_package_workspace "$stage"
-  CMAKE_INSTALL_MODE=COPY DESTDIR= cmake --install "$build_dir" --prefix "$stage" --component clql
-  lql_write_package "$archive" "$checksums" "$root_name" append
-  printf 'package: wrote %s and %s\n' "$archive" "$checksums"
+  lql_write_package "$cli_archive" "$checksums" "$cli_root" append
+  printf 'package: wrote %s and %s\n' "$cli_archive" "$checksums"
 fi

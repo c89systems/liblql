@@ -36,6 +36,7 @@ if [ "$mode" = --complete ]; then
     printf '%s\n' 'release upload list: expected the complete release artifact set' >&2
     exit 1
   fi
+  lql_verify_package_manifest "$manifest"
 fi
 printf '%s\n' "$manifest"
 

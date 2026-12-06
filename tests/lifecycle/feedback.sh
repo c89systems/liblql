@@ -262,6 +262,15 @@ cp "$root/scripts/"{build_lua_rock.sh,package_matrix.sh,package_source.sh,packag
   grep -Fxq 'locally maintained' "$dist_dir/verify/notes.txt" || fail 'binary verification removed unrelated notes'
   [[ -z $(find "$dist_dir/verify" -maxdepth 1 -name 'run.*' -print) ]] ||
     fail 'binary verification left scratch after failure'
+  cli=clql-0.4.1-x86_64-linux-gnu.tar.gz
+  printf 'unchecked CLI payload\n' >"$dist_dir/$cli"
+  printf 'invalid  %s\n' "$cli" >>"$checksums"
+  if sh scripts/package_verify.sh binary >"$work/overlap.log" 2>&1; then
+    fail 'verified a binary manifest with a malformed checksum record'
+  fi
+  grep -Fq 'improperly formatted' "$work/overlap.log" || fail 'missing malformed checksum diagnostic'
+  rm "$dist_dir/$cli"
+  cp "$work/original-checksums" "$checksums"
   printf 'release artifact\n' >"dist/$sdk"
   (cd dist && sha256sum "$sdk" >liblql-0.4.1-CHECKSUMS)
   if LQL_RELEASE_TARGETS=x86_64-linux-gnu sh scripts/package_matrix.sh >"$work/overlap.log" 2>&1; then
@@ -437,6 +446,19 @@ cp "$root/scripts/"{build_lua_rock.sh,package_matrix.sh,package_source.sh,packag
   cp "$linux_inventory/"* dist/
   make --no-print-directory release-upload-list LQL_DIST_DIR=dist >"$work/upload-list"
   [[ $(wc -l <"$work/upload-list") == 17 ]] || fail 'complete release upload list lost artifacts'
+  sed -i '1s/^[^ ]*/invalid/' "dist/$manifest"
+  if make --no-print-directory release-upload-list LQL_DIST_DIR=dist >"$work/upload.log" 2>&1; then
+    fail 'listed a release manifest with a malformed checksum record'
+  fi
+  grep -Fq 'improperly formatted' "$work/upload.log" || fail 'missing malformed release checksum diagnostic'
+  cp "$linux_inventory/$manifest" "dist/$manifest"
+  : >dist/liblql-0.4.0.tar.gz
+  if make --no-print-directory release-upload-list LQL_DIST_DIR=dist >"$work/upload.log" 2>&1; then
+    fail 'listed a release with unlisted artifacts'
+  fi
+  grep -Fq 'checksum manifest does not match release artifacts' "$work/upload.log" ||
+    fail 'missing stale release artifact diagnostic'
+  rm dist/liblql-0.4.0.tar.gz
 
   mv "$linux_inventory/$manifest" "$linux_inventory/liblql-0.4.1-SELECTED-SHA256"
   mkdir build/incomplete-selection

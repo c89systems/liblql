@@ -110,9 +110,14 @@ fi
 grep -Fq 'expected native target' "$work/foreign.log" || fail 'missing target diagnostic'
 [[ ! -s "$PACKAGE_TRACE" && ! -e build/package-binary ]] ||
   fail 'binary rehearsal touched outputs for a non-native target'
+mkdir -p build/package-binary/stage
+blocked_stage=build/package-binary/stage/clql-0.0.0-x86_64-linux-gnu
+printf 'preserve this file\n' >"$blocked_stage"
 sh scripts/package.sh x86_64-linux-gnu binary sdk-and-cli >"$work/alias.log" 2>&1 || {
   cat "$work/alias.log"; fail 'binary packaging failed from checkout alias';
 }
 cmp -s "$PACKAGE_TRACE" <(printf 'build\nSDK\nCLI\n') ||
   fail 'binary SDK and CLI did not share one prepared build'
-printf 'Binary packaging: a checkout alias can stage both native archives\n'
+grep -Fxq 'preserve this file' "$blocked_stage" || fail 'binary packaging replaced an unowned staging path'
+[[ -z $(find build/package-binary/stage -mindepth 1 -type d -print) ]] || fail 'binary packaging left staging scratch'
+printf 'Binary packaging: a checkout alias can stage both native archives in fresh scratch\n'
