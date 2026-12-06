@@ -144,7 +144,8 @@ Build entrypoints prepare the required tools before configuring. Direct CMake
 configuration only discovers prepared tools; use `make deps-debug` first for
 native builds, `make deps-cross` for Linux cross builds, or
 `bash scripts/cpkt-toolchains.sh ensure arm64-apple-darwin` for prepared osxcross.
-`make clean` removes `build/`, `dist/` and local `.cache/`, preserving global caches.
+`make clean` removes `build/`, `dist/` and local `.cache/`, including read-only
+Go module directories within them. Global caches stay outside that cleanup.
 Builds default to eight jobs (`LQL_BUILD_JOBS`); tests and public Make operations
 run serially. Run `make build` to prepare both compilation databases and their
 real generated/dependency headers; `.clangd` selects the matching database for
