@@ -176,7 +176,8 @@ candidate version before a selected rehearsal to prepare its Lua verifier.
 Prepare each selected toolchain with `scripts/cpkt-toolchains.sh ensure <target>`.
 The rehearsal checks toolchain readiness before packaging.
 The release matrix and upload list require both Darwin archives when
-the local osxcross toolchain is ready.
+the local osxcross toolchain is ready. Linux-only release inventories require
+a successful discovery result that reports osxcross unavailable.
 `TEST_ALL_GATES` selects local checks for `make test-all`. The prerelease and
 final release graphs use the standard gate list.
 Host version/tag/source-packaging behavior runs once; five small cache-routing
@@ -309,7 +310,8 @@ prepared target SDK in `CMAKE_PREFIX_PATH` with
 SDK layouts. Use a separate prefix for each SDK installation so its headers,
 libraries, and package metadata share one identity.
 SDK exports must provide the public headers through ordinary include
-directories and point the shared target at the compiled shared library.
+directories and resolve to an in-prefix shared library for every active build
+configuration.
 Both discovery routes trust the SDK metadata and the files it loads. CMake
 Config mode evaluates the package files and their symlink targets during
 `find_package`. liblql then checks the resolved paths and version consistency

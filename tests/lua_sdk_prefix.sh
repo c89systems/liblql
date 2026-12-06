@@ -163,6 +163,33 @@ for library in liblql.a librenamed.so.0 libpie.so.0; do
     { cat "$work/static.log"; fail "missing shared library diagnostic for $library"; }
 done
 
+# Check locations that CMake can select without listing them in the SDK export.
+outside_library=$root/build/lua-sdk/lib/liblql.so.0
+for config in DEBUG FOREIGN; do
+  cp "$work/static-config" "$static_config"
+  printf 'set_property(TARGET liblql::lql_shared PROPERTY IMPORTED_LOCATION_%s "%s")\n' \
+    "$config" "$outside_library" >>"$static_config"
+  if [[ "$config" == FOREIGN ]]; then
+    printf 'set_property(TARGET liblql::lql_shared PROPERTY MAP_IMPORTED_CONFIG_DEBUG FOREIGN)\n' \
+      >>"$static_config"
+  fi
+  if configure_sdk_route explicit "$static_sdk" -DCMAKE_BUILD_TYPE=Debug >"$work/static.log" 2>&1; then
+    fail "accepted an external SDK library for Debug via $config"
+  fi
+  grep -Fq 'liblql shared library is outside' "$work/static.log" ||
+    { cat "$work/static.log"; fail "missing external Debug SDK diagnostic via $config"; }
+done
+if cmake -S "$root" -B "$work/multi-config" -G 'Ninja Multi-Config' \
+  -DCMAKE_TOOLCHAIN_FILE="$root/cmake/cpkt-toolchain.cmake" -DLQL_TARGET_ID=x86_64-linux-gnu \
+  -DLQL_BUILD_LUA=ON -DLQL_LUA_SDK_PREFIX="$static_sdk" >"$work/static.log" 2>&1; then
+  fail 'multi-config build accepted an external SDK library for Debug'
+fi
+grep -Fq 'liblql shared library is outside' "$work/static.log" ||
+  { cat "$work/static.log"; fail 'missing multi-config SDK diagnostic'; }
+sed -i "s|$outside_library|$static_sdk/lib/liblql.so.0|" "$static_config"
+cmake -S "$root" -B "$work/multi-config" >"$work/static.log" 2>&1 ||
+  { cat "$work/static.log"; fail 'multi-config build rejected an in-prefix mapped SDK library'; }
+
 multiarch=lib/x86_64-linux-gnu
 cmake -S "$root" -B "$work/multiarch-build" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$root/cmake/cpkt-toolchain.cmake" -DLQL_TARGET_ID=x86_64-linux-gnu \

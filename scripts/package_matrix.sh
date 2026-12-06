@@ -43,7 +43,8 @@ for target do
 done
 
 require_toolchain() {
-  lql_package_toolchain_ready "$1" || {
+  status=$(lql_package_toolchain_status "$1") || return 1
+  [ "$status" = ready ] || {
     printf 'package matrix: prepare the toolchain for %s with scripts/cpkt-toolchains.sh ensure %s\n' \
       "$1" "$1" >&2
     return 1
@@ -59,10 +60,13 @@ if [ "$scope" = selected ]; then
       require_toolchain "$target"
     fi
   done
-elif lql_package_toolchain_ready "$darwin"; then
-  set -- "$@" "$darwin"
 else
-  printf 'package matrix: skipping arm64-apple-darwin; osxcross is not ready\n'
+  darwin_status=$(lql_package_toolchain_status "$darwin")
+  if [ "$darwin_status" = ready ]; then
+    set -- "$@" "$darwin"
+  else
+    printf 'package matrix: skipping arm64-apple-darwin; osxcross is not ready\n'
+  fi
 fi
 for target do
   lql_check_package_scratch "build/$target-release"

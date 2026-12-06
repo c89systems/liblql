@@ -207,6 +207,10 @@ cat >"$checkout/scripts/cpkt-toolchains.sh" <<'TOOLCHAIN'
 set -eu
 printf '%s %s\n' "$1" "$2" >>"$TRACE.toolchains"
 [ "$1" = discover ] || exit 91
+if [ "${ERROR_TOOLCHAIN:-}" = "$2" ]; then
+  printf 'status=missing\n'
+  exit 78
+fi
 if [ "${MISSING_TOOLCHAIN:-}" = "$2" ]; then
   printf 'status=missing\n'
 else
@@ -755,6 +759,18 @@ NINJA
     fail 'listed a Linux-only release with the Darwin toolchain ready'
   fi
   grep -Fq 'expected the complete release artifact set' "$work/upload.log" || fail 'missing Darwin inventory diagnostic'
+  if ERROR_TOOLCHAIN=arm64-apple-darwin make --no-print-directory release-upload-list LQL_DIST_DIR=dist \
+    >"$work/upload-error.log" 2>&1; then
+    fail 'listed a Linux-only release after Darwin discovery failed'
+  fi
+  grep -Fq 'toolchain discovery failed for arm64-apple-darwin' "$work/upload-error.log" ||
+    fail 'missing Darwin discovery error'
+  if ERROR_TOOLCHAIN=arm64-apple-darwin LQL_RELEASE_TARGETS= \
+    sh scripts/package_matrix.sh --check-inputs >"$work/matrix-error.log" 2>&1; then
+    fail 'the full matrix accepted a Darwin discovery failure'
+  fi
+  grep -Fq 'toolchain discovery failed for arm64-apple-darwin' "$work/matrix-error.log" ||
+    fail 'missing matrix Darwin discovery error'
   MISSING_TOOLCHAIN=arm64-apple-darwin CDPATH="$work/foreign-root" \
     make --no-print-directory release-upload-list LQL_DIST_DIR=dist >"$work/upload-list"
   [[ $(wc -l <"$work/upload-list") == 17 ]] || fail 'complete release upload list lost artifacts'

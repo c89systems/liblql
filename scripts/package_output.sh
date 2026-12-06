@@ -105,9 +105,16 @@ lql_source_artifact_names() {
   esac
 }
 
-lql_package_toolchain_ready() (
-  description=$("$root/scripts/cpkt-toolchains.sh" discover "$1") || exit 1
-  printf '%s\n' "$description" | grep -qx 'status=ready'
+lql_package_toolchain_status() (
+  if ! description=$("$root/scripts/cpkt-toolchains.sh" discover "$1"); then
+    printf 'package: toolchain discovery failed for %s\n' "$1" >&2
+    exit 1
+  fi
+  status=$(printf '%s\n' "$description" | sed -n 's/^status=//p')
+  case "$status" in
+    ready|missing) printf '%s\n' "$status" ;;
+    *) printf 'package: invalid toolchain discovery status for %s\n' "$1" >&2; exit 1 ;;
+  esac
 )
 
 lql_release_manifest_is_complete() (
@@ -120,10 +127,9 @@ lql_release_manifest_is_complete() (
     "$lql_darwin_release_target" | LC_ALL=C sort)" ]; then
     exit 0
   fi
-  if lql_package_toolchain_ready "$lql_darwin_release_target"; then
-    exit 1
-  fi
-  [ "$listed" = "$(lql_release_artifact_names "$version" $lql_linux_release_targets | LC_ALL=C sort)" ]
+  [ "$listed" = "$(lql_release_artifact_names "$version" $lql_linux_release_targets | LC_ALL=C sort)" ] || exit 1
+  status=$(lql_package_toolchain_status "$lql_darwin_release_target") || exit 1
+  [ "$status" = missing ]
 )
 
 lql_validate_checksum_records() {
