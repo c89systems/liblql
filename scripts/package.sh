@@ -20,6 +20,9 @@ preset=${target}-release
 build_dir=build/$preset
 . scripts/package_output.sh
 lql_package_output "$scope"
+if [ "$scope" = release ]; then
+  lql_check_release_package_output
+fi
 checksum_mode=${LQL_PACKAGE_CHECKSUM_MODE:-reset}
 if [ "$checksum_suffix" = BINARY-SHA256 ]; then
   checksum_mode=reset

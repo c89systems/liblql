@@ -139,6 +139,29 @@ configure_sdk_route explicit "$split_sdk" >"$work/split.log" 2>&1 &&
 cmake --build "$work/runner" --target lql_lua_runner lql_lua_core >>"$work/split.log" 2>&1 ||
   { cat "$work/split.log"; fail 'system include directory shadowed the normal SDK headers'; }
 
+mv "$split_sdk/include/lql/version.h" "$split_sdk/first/lql/version.h"
+if configure_sdk_route explicit "$split_sdk" >"$work/split.log" 2>&1; then
+  fail 'accepted public header reachable only through a system include'
+fi
+grep -Fq 'must be exported in a non-system' "$work/split.log" ||
+  { cat "$work/split.log"; fail 'missing system-only version header diagnostic'; }
+
+static_sdk=$work/static-export
+cp -a "$root/build/lua-sdk" "$static_sdk"
+static_config=$static_sdk/lib/cmake/liblql/liblqlConfig.cmake
+cp "$static_config" "$work/static-config"
+cp "$static_sdk/lib/liblql.a" "$static_sdk/lib/librenamed.so.0"
+for library in liblql.a librenamed.so.0; do
+  cp "$work/static-config" "$static_config"
+  printf 'set_property(TARGET liblql::lql_shared PROPERTY IMPORTED_LOCATION_RELEASE "%s/lib/%s")\n' \
+    "$static_sdk" "$library" >>"$static_config"
+  if configure_sdk_route explicit "$static_sdk" >"$work/static.log" 2>&1; then
+    fail "accepted an archive as the installed shared library: $library"
+  fi
+  grep -Fq 'SDK shared export must name a shared library file' "$work/static.log" ||
+    { cat "$work/static.log"; fail "missing shared library diagnostic for $library"; }
+done
+
 multiarch=lib/x86_64-linux-gnu
 cmake -S "$root" -B "$work/multiarch-build" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$root/cmake/cpkt-toolchain.cmake" -DLQL_TARGET_ID=x86_64-linux-gnu \

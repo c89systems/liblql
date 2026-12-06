@@ -170,10 +170,10 @@ lql_check_lua_package_prerequisites() {
   fi
 }
 
-lql_check_matrix_output() (
+lql_check_release_package_output() (
   for rehearsal in "$lql_source_rehearsal" "$lql_lua_rehearsal"; do
     if lql_paths_overlap "$release_dir" "$(realpath -m -- "$rehearsal")"; then
-      printf 'package matrix: output overlaps standalone rehearsal: %s\n' "$rehearsal" >&2
+      printf 'package: output overlaps standalone rehearsal: %s\n' "$rehearsal" >&2
       exit 1
     fi
   done
@@ -191,7 +191,7 @@ lql_check_matrix_output() (
     ' "$manifest"; then
       continue
     fi
-    printf 'package matrix: output contains a standalone rehearsal manifest: %s\n' "$manifest" >&2
+    printf 'package: output contains a standalone rehearsal manifest: %s\n' "$manifest" >&2
     exit 1
   done
 )

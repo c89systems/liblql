@@ -198,6 +198,7 @@ grep -Fxq 'locally maintained' "$binary_output/verify" || fail 'binary rehearsal
 cp "$root/scripts/check_owned_path.sh" "$checkout/scripts/"
 cp "$root/scripts/"{build_lua_rock.sh,package_matrix.sh,package_source.sh,package_lua.sh} "$checkout/scripts/"
 cp "$root/scripts/"{check_source_manifest_exactness.sh,stage_release_sources.sh} "$checkout/scripts/"
+cp "$root/scripts/package.sh" "$checkout/scripts/package-release.sh"
 cp "$work/step" "$checkout/scripts/cross_build.sh"
 printf '#!/bin/sh\nprintf "%%s\\n" 0.4.1\n' >"$checkout/scripts/print_release_version.sh"
 cat >"$checkout/scripts/cpkt-toolchains.sh" <<'TOOLCHAIN'
@@ -424,6 +425,13 @@ RUNNER
       grep -Eq 'overlaps standalone rehearsal|contains a standalone rehearsal manifest' "$work/overlap.log" ||
         fail 'missing standalone rehearsal diagnostic'
       [[ ! -s "$TRACE" ]] || fail 'matrix started prerequisites before rejecting a standalone rehearsal'
+      if LQL_DIST_DIR="$output" sh scripts/package-release.sh x86_64-linux-gnu \
+        >"$work/overlap.log" 2>&1; then
+        fail "direct release packaging accepted standalone rehearsal output: $output"
+      fi
+      grep -Eq 'overlaps standalone rehearsal|contains a standalone rehearsal manifest' "$work/overlap.log" ||
+        fail 'missing direct release packaging rehearsal diagnostic'
+      [[ ! -s "$TRACE" ]] || fail 'direct release packaging started before validating the rehearsal'
     done
     rm build/rehearsal-output-alias
     (cd "$directory" && sha256sum -c liblql-0.4.1-CHECKSUMS) >/dev/null

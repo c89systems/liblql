@@ -303,6 +303,8 @@ prepared target SDK in `CMAKE_PREFIX_PATH` with
 `LQL_LUA_SDK_PREFIX` unset. Both paths support standard and native multiarch
 SDK layouts. Use a separate prefix for each SDK installation so its headers,
 libraries, and package metadata share one identity.
+SDK exports must provide the public headers through ordinary include
+directories and point the shared target at the compiled shared library.
 Both discovery routes trust the SDK metadata and the files it loads. CMake
 Config mode evaluates the package files and their symlink targets during
 `find_package`. liblql then checks the resolved paths and version consistency
