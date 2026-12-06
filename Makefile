@@ -245,7 +245,11 @@ lua-env:
 release-lua-artifacts:
 	@LQL_PACKAGE_CHECKSUM_MODE=reset LQL_DIST_DIR="$(LQL_LUA_REHEARSAL_DIR)" sh scripts/package_lua.sh
 
-lua-artifact-smoke: build-debug-lua release-lua-artifacts
+.PHONY: lua-artifact-inputs
+lua-artifact-inputs:
+	@LQL_PACKAGE_CHECKSUM_MODE=reset LQL_DIST_DIR="$(LQL_LUA_REHEARSAL_DIR)" sh scripts/package_lua.sh --check-inputs
+
+lua-artifact-smoke: lua-artifact-inputs build-debug-lua release-lua-artifacts
 	@LQL_DIST_DIR="$(LQL_LUA_REHEARSAL_DIR)" sh scripts/validate_luarocks.sh
 
 lua-artifact-privacy-regression:

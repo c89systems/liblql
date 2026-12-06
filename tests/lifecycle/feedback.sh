@@ -202,6 +202,20 @@ cp "$root/scripts/check_source_manifest_exactness.sh" "$checkout/scripts/"
   fi
   grep -Fq 'SDK prefix and LuaRocks tree overlap' "$work/overlap.log" || fail 'missing Lua rock preflight diagnostic'
   [[ ! -s "$TRACE" && ! -e build/luarocks ]] || fail 'Lua rock target started prerequisites before preflight'
+  : >"$TRACE"
+  if make --no-print-directory lua-artifact-smoke LQL_LUA_REHEARSAL_DIR=dist \
+    >"$work/overlap.log" 2>&1; then
+    fail 'Lua artifact smoke accepted release dist'
+  fi
+  grep -Fq 'standalone source packaging requires LQL_DIST_DIR under build/' "$work/overlap.log" ||
+    fail 'missing Lua artifact output diagnostic'
+  [[ ! -s "$TRACE" ]] || fail 'Lua artifact smoke started prerequisites before validating its output'
+  if make --no-print-directory lua-artifact-smoke LQL_LUA_REHEARSAL_DIR=build/lua-candidate \
+    LQL_PACKAGE_VERIFY_DIR=build/lua-candidate >"$work/overlap.log" 2>&1; then
+    fail 'Lua artifact smoke accepted overlapping verification workspace'
+  fi
+  grep -Fq 'scratch overlaps package output' "$work/overlap.log" || fail 'missing Lua artifact workspace diagnostic'
+  [[ ! -s "$TRACE" && ! -e build/lua-candidate ]] || fail 'Lua artifact smoke started prerequisites before workspace validation'
   . scripts/package_output.sh
   lql_package_output binary
   release_manifest=$dist_dir/liblql-0.4.1-CHECKSUMS

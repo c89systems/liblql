@@ -348,9 +348,15 @@ for inventory in typed path-only; do
   if sh scripts/install_lua_sdk.sh "$root/build/release" "$changed_sdk" >"$work/changed-sdk.log" 2>&1; then
     fail "refresh accepted changed entry types in a $inventory inventory"
   fi
-  for entry in 'f include' 'f lib/liblql.so' 'l lib/cmake/liblql/liblqlConfigVersion.cmake'; do
-    grep -Fxq "$entry" "$work/changed-sdk.log" || { cat "$work/changed-sdk.log"; fail "missing type diagnostic for $entry"; }
-  done
+  if [[ "$inventory" == path-only ]]; then
+    grep -Fq 'Restage into an empty prefix' "$work/changed-sdk.log" || {
+      cat "$work/changed-sdk.log"; fail 'missing obsolete inventory diagnostic';
+    }
+  else
+    for entry in 'f include' 'f lib/liblql.so' 'l lib/cmake/liblql/liblqlConfigVersion.cmake'; do
+      grep -Fxq "$entry" "$work/changed-sdk.log" || { cat "$work/changed-sdk.log"; fail "missing type diagnostic for $entry"; }
+    done
+  fi
   cmp "$work/replacement" "$changed_sdk/include"
   cmp "$work/replacement" "$changed_sdk/lib/liblql.so"
   [[ $(readlink "$config_version") == "$work/replacement" ]] || fail 'refresh replaced a changed SDK entry'

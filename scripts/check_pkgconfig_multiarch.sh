@@ -74,6 +74,10 @@ check_case() {
   cmake -S "$root" -B "$build_dir" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$root/cmake/cpkt-toolchain.cmake" \
     -DCMAKE_C_COMPILER:FILEPATH="$cc" \
+    -DCMAKE_C_FLAGS:STRING="${CFLAGS:-}" \
+    -DCMAKE_EXE_LINKER_FLAGS:STRING="${LDFLAGS:-}" \
+    -DCMAKE_SHARED_LINKER_FLAGS:STRING="${LDFLAGS:-}" \
+    -DCMAKE_MODULE_LINKER_FLAGS:STRING="${LDFLAGS:-}" \
     -DLQL_TARGET_ID=x86_64-linux-gnu \
     -DCMAKE_INSTALL_PREFIX="$install_prefix" \
     -DCMAKE_INSTALL_LIBDIR="$libdir" \
