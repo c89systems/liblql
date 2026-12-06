@@ -207,6 +207,10 @@ lql_check_selected_lua_freshness() (
     printf '%s\n' 'package verify: native Lua prerequisites are stale. Run make build-debug-lua before selecting targets.' >&2
     exit 1
   fi
+  if ! sh "$1/scripts/check_development_runtime.sh" --lua-runner; then
+    printf '%s\n' 'package verify: prepare the SDK and runner with make build-debug-lua using the pinned Bootlin toolchain.' >&2
+    exit 1
+  fi
 )
 
 lql_check_release_package_output() (

@@ -196,6 +196,7 @@ cmp "$work/blocked-binary-checksums" "$binary_output/liblql-0.4.1-BINARY-SHA256"
 (cd "$binary_output" && sha256sum -c liblql-0.4.1-BINARY-SHA256) >/dev/null
 grep -Fxq 'locally maintained' "$binary_output/verify" || fail 'binary rehearsal replaced the blocking file'
 cp "$root/scripts/check_owned_path.sh" "$checkout/scripts/"
+cp "$root/scripts/check_development_runtime.sh" "$checkout/scripts/"
 cp "$root/scripts/"{build_lua_rock.sh,package_matrix.sh,package_source.sh,package_lua.sh} "$checkout/scripts/"
 cp "$root/scripts/"{check_source_manifest_exactness.sh,stage_release_sources.sh} "$checkout/scripts/"
 cp "$root/scripts/package.sh" "$checkout/scripts/package-release.sh"
@@ -210,6 +211,11 @@ if [ "${MISSING_TOOLCHAIN:-}" = "$2" ]; then
   printf 'status=missing\n'
 else
   printf 'status=ready\n'
+  if [ "$2" = x86_64-linux-gnu ]; then
+    root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+    printf 'cc=%s/cc\nreadelf=%s/readelf\nsysroot=%s/sysroot\n' \
+      "$root/build/native-toolchain" "$root/build/native-toolchain" "$root/build/native-toolchain"
+  fi
 fi
 TOOLCHAIN
 chmod +x "$checkout/scripts/cpkt-toolchains.sh"
@@ -407,6 +413,25 @@ RUNNER
   cp build/lua-sdk/include/lql/version.h build/release/generated/include/lql/version.h
   cp build/lua-sdk/lib/liblql.so.0 build/native-input
   cp build/debug-lua/lql_lua_runner build/runner-input
+  native_toolchain=$checkout/build/native-toolchain
+  mkdir -p "$native_toolchain/sysroot/lib"
+  touch "$native_toolchain/cc" "$native_toolchain/sysroot/lib/ld-linux-x86-64.so.2"
+  cat >"$native_toolchain/readelf" <<'READELF'
+#!/bin/sh
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
+sysroot=$root/build/native-toolchain/sysroot
+case "$1" in
+  -l) printf '    [Requesting program interpreter: %s]\n' "${FIXTURE_RUNNER_INTERPRETER:-$sysroot/lib/ld-linux-x86-64.so.2}" ;;
+  -d) printf '(RPATH) Library rpath: [%s/lib:%s/usr/lib:%s/build/lua-sdk/lib]\n' "$sysroot" "$sysroot" "$root" ;;
+  *) exit 91 ;;
+esac
+READELF
+  chmod +x "$native_toolchain/cc" "$native_toolchain/readelf"
+  for directory in build/release build/debug-lua; do
+    printf 'CMAKE_C_COMPILER:FILEPATH=%s/cc\nCMAKE_SYSROOT:PATH=%s/sysroot\n' \
+      "$native_toolchain" "$native_toolchain" >"$directory/CMakeCache.txt"
+  done
   cat >build/release/build.ninja <<'NINJA'
 rule copy
   command = cp $in $out
@@ -434,6 +459,25 @@ NINJA
     ninja -C build/release lql_shared
     ninja -C build/debug-lua lql_lua_runner
   done
+  for directory in build/release build/debug-lua; do
+    cp "$directory/CMakeCache.txt" "$work/current-cache"
+    sed -i 's|^CMAKE_C_COMPILER:FILEPATH=.*|CMAKE_C_COMPILER:FILEPATH=/usr/bin/cc|' "$directory/CMakeCache.txt"
+    if make --no-print-directory release-matrix LQL_DIST_DIR=build/selected LQL_RELEASE_TARGETS=x86_64-linux-gnu \
+      >"$work/overlap.log" 2>&1; then
+      fail "selected matrix accepted a different compiler in $directory"
+    fi
+    grep -Fq 'requires the selected Bootlin compiler and sysroot' "$work/overlap.log" ||
+      fail "missing compiler identity diagnostic for $directory"
+    [[ ! -s "$TRACE" && ! -e build/selected ]] || fail 'selected matrix staged with a different compiler'
+    mv "$work/current-cache" "$directory/CMakeCache.txt"
+  done
+  if FIXTURE_RUNNER_INTERPRETER=/lib64/ld-linux-x86-64.so.2 make --no-print-directory release-matrix \
+    LQL_DIST_DIR=build/selected LQL_RELEASE_TARGETS=x86_64-linux-gnu >"$work/overlap.log" 2>&1; then
+    fail 'selected matrix accepted a runner with a different ELF interpreter'
+  fi
+  grep -Fq 'wrong interpreter' "$work/overlap.log" || fail 'missing interpreter identity diagnostic'
+  [[ ! -s "$TRACE" && ! -e build/selected ]] || fail 'selected matrix staged with a different interpreter'
+
   for operation in release-matrix cross-build; do
     : >"$TRACE"
     make --no-print-directory "$operation" LQL_DIST_DIR=build/selected LQL_RELEASE_TARGETS=x86_64-linux-gnu \

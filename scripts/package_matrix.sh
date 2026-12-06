@@ -54,13 +54,11 @@ if [ "$scope" = selected ]; then
   lql_check_lua_package_prerequisites "$root" "$version"
   lql_check_selected_lua_freshness "$root"
   for target do
-    require_toolchain "$target"
+    # Lua and source reconstruction always check the native toolchain above.
+    if [ "$target" != x86_64-linux-gnu ]; then
+      require_toolchain "$target"
+    fi
   done
-  # Source reconstruction and Lua rock validation always use the native toolchain.
-  case "$seen" in
-    *" x86_64-linux-gnu "*) ;;
-    *) require_toolchain x86_64-linux-gnu ;;
-  esac
 elif lql_package_toolchain_ready "$darwin"; then
   set -- "$@" "$darwin"
 else
