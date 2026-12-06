@@ -12,8 +12,10 @@ require_line() {
   fi
 }
 
-require_line '^prerelease: full-release-targets release-matrix-inputs lifecycle-version-contract release-pipeline$' \
-  'prerelease must share release-pipeline'
+require_line '^prerelease:$' \
+  'prerelease target is missing'
+require_line '^release-proof: full-release-targets release-matrix-inputs ' \
+  'release proof must start with target and workspace validation'
 require_line '^lifecycle-version-contract:$' \
   'lifecycle-version-contract target is missing'
 require_line '^ctest-contract: build-debug$' \

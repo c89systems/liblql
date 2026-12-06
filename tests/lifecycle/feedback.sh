@@ -60,7 +60,7 @@ gates='ctest-contract test test-release musl-stack-check development-runtime-che
 sed -i "s/^override LQL_STANDARD_GATES := .*/override LQL_STANDARD_GATES := $gates/" "$checkout/Makefile"
 run_graph() {
   : >"$TRACE"
-  make --no-print-directory -C "$checkout" prerelease TEST_ALL_GATES=test-release \
+  make --no-print-directory "$@" -C "$checkout" prerelease TEST_ALL_GATES=test-release \
     >"$work/make.log" 2>&1
 }
 count() { awk -v step="$1" '$1 == step { n++ } END { print n+0 }' "$TRACE"; }
@@ -93,7 +93,7 @@ for step in check_lifecycle_version_contract.sh check_direct_parity_smoke.sh che
 done
 for step in check_direct_parity_smoke.sh check_direct_parity_matrix.sh; do
   export FAIL_STEP=$step
-  if run_graph; then fail "accepted failed gate $step"; fi
+  if run_graph -k; then fail "accepted failed gate $step"; fi
   once "$step"
   [[ $(count run_linux_release_matrix.sh) == 0 ]] || fail 'packaged after a failed gate'
 done
@@ -114,13 +114,15 @@ FIXTURE_FINAL_RELEASE=1 make --no-print-directory -C "$checkout" release \
   LQL_DIST_DIR=build/final-release-link >"$work/release.log" 2>&1 || {
   cat "$work/release.log"; fail 'release lost its destination after cleanup';
 }
-: >"$TRACE"
-if make --no-print-directory -C "$checkout" prerelease \
-  TEST_ALL_GATES="$gates" LQL_RELEASE_TARGETS=x86_64-linux-musl >"$work/make.log" 2>&1; then
-  fail 'prerelease accepted a partial release matrix'
-fi
-grep -Fq 'unset LQL_RELEASE_TARGETS' "$work/make.log" || fail 'missing partial matrix diagnostic'
-[[ ! -s "$TRACE" ]] || fail 'prerelease started checks with a partial release matrix'
+for operation in prerelease release-pipeline; do
+  : >"$TRACE"
+  if make --no-print-directory -k -C "$checkout" "$operation" LQL_DIST_DIR=build/selected \
+    TEST_ALL_GATES="$gates" LQL_RELEASE_TARGETS=x86_64-linux-musl >"$work/make.log" 2>&1; then
+    fail "$operation accepted a partial release matrix"
+  fi
+  grep -Fq 'unset LQL_RELEASE_TARGETS' "$work/make.log" || fail 'missing partial matrix diagnostic'
+  [[ ! -s "$TRACE" ]] || fail "$operation started checks with a partial release matrix"
+done
 : >"$TRACE"
 make --no-print-directory -C "$checkout" test-all-gates TEST_ALL_GATES=test-release \
   >"$work/make.log" 2>&1 || { cat "$work/make.log"; fail 'optimized test-all lane failed'; }

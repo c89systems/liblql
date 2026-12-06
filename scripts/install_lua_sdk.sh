@@ -23,12 +23,14 @@ cmake -P "$build_dir/check-sdk-stage.cmake"
 mkdir -p "$root/build/tmp"
 stage=$(mktemp -d "$root/build/tmp/lua-sdk-install.XXXXXXXX")
 cleanup() {
+  trap '' HUP INT TERM
   if [ -d "$stage/previous" ] && [ ! -e "$prefix" ]; then
     mv -T -- "$stage/previous" "$prefix" || return
   fi
   sh "$root/scripts/remove_path.sh" "$stage"
 }
 trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 inventory=.liblql-sdk-files
 list_sdk_entries() {
   find "$1" -mindepth 1 -printf '%y %P\0' >"$stage/entries" || return

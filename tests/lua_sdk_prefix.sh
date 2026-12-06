@@ -361,4 +361,28 @@ for inventory in typed path-only; do
   cmp "$work/replacement" "$changed_sdk/lib/liblql.so"
   [[ $(readlink "$config_version") == "$work/replacement" ]] || fail 'refresh replaced a changed SDK entry'
 done
+
+cancelled_sdk=$work/cancelled-sdk
+cp -a "$root/build/lua-sdk" "$cancelled_sdk"
+mkdir "$work/cancel-refresh"
+cat >"$work/cancel-refresh/mv" <<'MV'
+#!/bin/sh
+set -eu
+"$LQL_TEST_REAL_MV" "$@"
+case "${4:-}" in
+  */previous)
+    printf '%s\n' "$4" >"$LQL_TEST_CANCEL_MARKER"
+    kill -TERM "$PPID"
+    ;;
+esac
+MV
+chmod +x "$work/cancel-refresh/mv"
+real_mv=$(command -v mv)
+PATH="$work/cancel-refresh:$PATH" LQL_TEST_REAL_MV="$real_mv" \
+  LQL_TEST_CANCEL_MARKER="$work/cancel-marker" \
+  sh scripts/install_lua_sdk.sh "$root/build/release" "$cancelled_sdk" \
+  >"$work/cancelled-sdk.log" 2>&1 && fail 'cancelled SDK refresh reported success'
+[[ -s "$work/cancel-marker" ]] || { cat "$work/cancelled-sdk.log"; fail 'refresh did not reach replacement'; }
+diff -qr "$root/build/lua-sdk" "$cancelled_sdk" || fail 'cancelled refresh failed to restore the previous SDK'
+[[ ! -e $(dirname -- "$(cat "$work/cancel-marker")") ]] || fail 'cancelled refresh left staging scratch'
 printf '%s\n' 'Lua SDK prefix: alternate runner, matching reuse, mismatch, missing prefix and rooted discovery passed'
