@@ -30,16 +30,42 @@ cleanup() {
 }
 trap cleanup EXIT
 inventory=.liblql-sdk-files
-list_sdk_paths() {
-  find "$1" -mindepth 1 -printf '%P\0' >"$stage/paths" || return
-  LC_ALL=C sort -z "$stage/paths"
+list_sdk_entries() {
+  find "$1" -mindepth 1 -printf '%y %P\0' >"$stage/entries" || return
+  LC_ALL=C sort -z "$stage/entries"
 }
 
 # An SDK owns its installation prefix. Reject paths with unrelated payloads
 # before discarding old exports, libraries, and links from that installation.
 if [ -f "$prefix/$inventory" ] && [ ! -L "$prefix/$inventory" ]; then
-  list_sdk_paths "$prefix" >"$stage/current"
-  LC_ALL=C comm -z -23 "$stage/current" "$prefix/$inventory" >"$stage/unowned"
+  recorded=$prefix/$inventory
+  if grep -zFxq "$inventory" "$recorded"; then
+    # Old path-only inventories identify directories by their recorded children.
+    # The unversioned .so is CMake's symlink to the ABI-versioned library.
+    LC_ALL=C awk -v RS='\0' -v ORS='\0' '
+      {
+        entry[NR] = $0
+        n = split($0, part, "/")
+        parent = part[1]
+        for (i = 1; i < n; i++) {
+          directory[parent] = 1
+          parent = parent "/" part[i + 1]
+        }
+      }
+      END {
+        for (i = 1; i <= NR; i++) {
+          path = entry[i]
+          type = (path in directory) ? "d" : "f"
+          if (type == "f" && path ~ /(^|\/)liblql\.so$/) type = "l"
+          print type " " path
+        }
+      }
+    ' "$recorded" >"$stage/legacy-entries"
+    LC_ALL=C sort -z "$stage/legacy-entries" >"$stage/recorded"
+    recorded=$stage/recorded
+  fi
+  list_sdk_entries "$prefix" >"$stage/current"
+  LC_ALL=C comm -z -23 "$stage/current" "$recorded" >"$stage/unowned"
   if [ -s "$stage/unowned" ]; then
     printf 'Lua SDK: unexpected entry in installation prefix: %s\n' "$prefix" >&2
     tr '\0' '\n' <"$stage/unowned" >&2
@@ -95,7 +121,7 @@ if ! cmake -S "$root/cmake/lua-sdk-check" -B "$stage/check" -G Ninja \
   printf '%s\n' 'Lua SDK: staged install did not form a complete SDK prefix' >&2
   exit 1
 fi
-list_sdk_paths "$staged_sdk" >"$staged_sdk/$inventory"
+list_sdk_entries "$staged_sdk" >"$staged_sdk/$inventory"
 mkdir -p "$(dirname -- "$prefix")"
 if [ -d "$prefix" ]; then
   chmod --reference="$prefix" "$staged_sdk"

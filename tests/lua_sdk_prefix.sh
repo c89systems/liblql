@@ -189,9 +189,7 @@ for asset in include lib/liblql.so.0 lib/cmake/liblql/liblqlConfigVersion.cmake;
   cp -a "$root/build/lua-sdk" "$alias_sdk"
   sh scripts/remove_path.sh "$alias_sdk/$asset"
   ln -s "$root/build/lua-sdk/$asset" "$alias_sdk/$asset"
-  discovery_routes=(explicit)
-  if [[ "$asset" == lib/liblql.so.0 ]]; then discovery_routes+=(cmake); fi
-  for source in "${discovery_routes[@]}"; do
+  for source in explicit cmake; do
     case "$source" in
       explicit) sdk_args=(-DLQL_LUA_SDK_PREFIX="$alias_sdk" -DCMAKE_PREFIX_PATH=) ;;
       cmake) sdk_args=(-DLQL_LUA_SDK_PREFIX= -DCMAKE_PREFIX_PATH="$alias_sdk") ;;
@@ -205,6 +203,22 @@ for asset in include lib/liblql.so.0 lib/cmake/liblql/liblqlConfigVersion.cmake;
     }
   done
 done
+
+legacy_search_sdk=$work/legacy-search-sdk
+cp -a "$root/build/lua-sdk" "$legacy_search_sdk"
+sed -i '/^set(liblql_SDK_PREFIX /d' "$legacy_search_sdk/lib/cmake/liblql/liblqlConfig.cmake"
+cmake -S "$root" -B "$work/runner" -Uliblql_DIR -DLQL_LUA_SDK_PREFIX= \
+  -DCMAKE_PREFIX_PATH="$legacy_search_sdk" >"$work/legacy-search.log" 2>&1 || {
+  cat "$work/legacy-search.log"; fail 'search-path discovery rejected an older installed SDK layout';
+}
+sh scripts/remove_path.sh "$legacy_search_sdk/include"
+ln -s "$root/build/lua-sdk/include" "$legacy_search_sdk/include"
+if cmake -S "$root" -B "$work/runner" >"$work/legacy-search.log" 2>&1; then
+  fail 'search-path discovery accepted external headers with an older installed SDK layout'
+fi
+grep -Fq 'liblql include directory is outside' "$work/legacy-search.log" || {
+  cat "$work/legacy-search.log"; fail 'missing older SDK containment diagnostic';
+}
 
 cat >"$work/check-stack-env" <<'RUNNER'
 #!/bin/sh
@@ -302,4 +316,27 @@ for extra in include/lql/local-extension.h lib/liblql.so.0.backup \
 done
 sh scripts/install_lua_sdk.sh "$root/build/release" "$legacy_sdk" \
   >"$work/legacy-sdk.log" 2>&1 || { cat "$work/legacy-sdk.log"; fail 'refresh of a legacy SDK failed'; }
+
+printf 'locally maintained\n' >"$work/replacement"
+for inventory in typed path-only; do
+  changed_sdk=$work/changed-$inventory-sdk
+  cp -a "$root/build/lua-sdk" "$changed_sdk"
+  if [[ "$inventory" == path-only ]]; then
+    find "$changed_sdk" -mindepth 1 -printf '%P\0' | LC_ALL=C sort -z >"$changed_sdk/.liblql-sdk-files"
+  fi
+  config_version=$changed_sdk/lib/cmake/liblql/liblqlConfigVersion.cmake
+  sh scripts/remove_path.sh "$changed_sdk/include" "$changed_sdk/lib/liblql.so" "$config_version"
+  cp "$work/replacement" "$changed_sdk/include"
+  cp "$work/replacement" "$changed_sdk/lib/liblql.so"
+  ln -s "$work/replacement" "$config_version"
+  if sh scripts/install_lua_sdk.sh "$root/build/release" "$changed_sdk" >"$work/changed-sdk.log" 2>&1; then
+    fail "refresh accepted changed entry types in a $inventory inventory"
+  fi
+  for entry in 'f include' 'f lib/liblql.so' 'l lib/cmake/liblql/liblqlConfigVersion.cmake'; do
+    grep -Fxq "$entry" "$work/changed-sdk.log" || { cat "$work/changed-sdk.log"; fail "missing type diagnostic for $entry"; }
+  done
+  cmp "$work/replacement" "$changed_sdk/include"
+  cmp "$work/replacement" "$changed_sdk/lib/liblql.so"
+  [[ $(readlink "$config_version") == "$work/replacement" ]] || fail 'refresh replaced a changed SDK entry'
+done
 printf '%s\n' 'Lua SDK prefix: alternate runner, matching reuse, mismatch, missing prefix and rooted discovery passed'
