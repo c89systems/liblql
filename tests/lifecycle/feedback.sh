@@ -299,6 +299,44 @@ cp "$root/scripts/"{package_matrix.sh,package_source.sh,package_lua.sh} "$checko
   fi
   grep -Fq 'workspace contains a package manifest' "$work/overlap.log" || fail 'missing nested manifest diagnostic'
   (cd build/previous/rehearsal && sha256sum -c "${checksums##*/}") >/dev/null
+
+  # A Linux-only matrix has the same filenames as a release prepared without
+  # Darwin. Its location determines whether it can be listed for upload.
+  linux_inventory=build/linux-matrix
+  manifest=liblql-0.4.1-CHECKSUMS
+  linux_artifacts=(liblql-0.4.1.tar.gz liblql-lua-0.4.1.tar.gz
+    liblql-0.4.1-1.rockspec liblql-0.4.1-1.src.rock)
+  for target in $lql_linux_release_targets; do
+    linux_artifacts+=("liblql-0.4.1-$target.tar.gz" "clql-0.4.1-$target.tar.gz")
+  done
+  mkdir "$linux_inventory"
+  (
+    cd "$linux_inventory"
+    for artifact in "${linux_artifacts[@]}"; do printf '%s\n' "$artifact" >"$artifact"; done
+    sha256sum "${linux_artifacts[@]}" >"$manifest"
+  )
+  ln -s linux-matrix build/linux-matrix-alias
+  for output in "$linux_inventory" build/linux-matrix-alias; do
+    if make --no-print-directory release-upload-list LQL_DIST_DIR="$output" >"$work/upload.log" 2>&1; then
+      fail "accepted rehearsal for release upload: $output"
+    fi
+    grep -Fq 'requires the release inventory in dist/' "$work/upload.log" ||
+      fail 'missing release output diagnostic'
+    : >"$TRACE"
+    if make --no-print-directory release-matrix LQL_RELEASE_TARGETS=x86_64-linux-gnu \
+      LQL_DIST_DIR="$output" >"$work/overlap.log" 2>&1; then
+      fail "selected matrix accepted a complete inventory: $output"
+    fi
+    grep -Fq 'selected targets cannot replace a complete release inventory' "$work/overlap.log" ||
+      fail 'missing complete inventory diagnostic'
+    [[ ! -s "$TRACE" ]] || fail 'selected matrix started producers before rejecting its output'
+  done
+  (cd "$linux_inventory" && sha256sum -c "$manifest") >/dev/null
+  LQL_DIST_DIR="$linux_inventory" sh scripts/print_release_uploads.sh --verify-inventory >"$work/inventory"
+  [[ $(wc -l <"$work/inventory") == 17 ]] || fail 'rehearsal verification lost its inventory'
+  cp "$linux_inventory/"* dist/
+  make --no-print-directory release-upload-list LQL_DIST_DIR=dist >"$work/upload-list"
+  [[ $(wc -l <"$work/upload-list") == 17 ]] || fail 'complete release upload list lost artifacts'
 )
 
 # Keep every heap scenario, the reused pass, and the eight-repeat sentinel.

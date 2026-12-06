@@ -21,10 +21,15 @@ if [ -n "${LQL_RELEASE_TARGETS:-}" ]; then
     "$root/build/"*) ;;
     *) printf '%s\n' 'package matrix: selected targets need a dedicated LQL_DIST_DIR under build/' >&2; exit 1 ;;
   esac
-  if LQL_DIST_DIR="$dist_dir" sh scripts/print_release_uploads.sh --complete >/dev/null 2>&1; then
-    printf '%s\n' 'package matrix: selected targets cannot replace a complete release inventory' >&2
-    exit 1
-  fi
+  # Use the same physical directory for inventory checks and every producer.
+  export LQL_DIST_DIR="$release_dir"
+  for manifest in "$LQL_DIST_DIR"/liblql-*-CHECKSUMS; do
+    [ -f "$manifest" ] || continue
+    if lql_release_manifest_is_complete "$manifest"; then
+      printf '%s\n' 'package matrix: selected targets cannot replace a complete release inventory' >&2
+      exit 1
+    fi
+  done
 fi
 set -f
 set -- $targets

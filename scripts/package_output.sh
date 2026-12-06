@@ -63,6 +63,25 @@ lql_paths_overlap() {
   return 1
 }
 
+lql_release_manifest_is_complete() (
+  manifest=$1
+  version=${manifest##*/liblql-}
+  version=${version%-CHECKSUMS}
+  listed=$(awk '{print $2}' "$manifest" | LC_ALL=C sort)
+  targets=$lql_linux_release_targets
+  if printf '%s\n' "$listed" | grep -q -- "-$lql_darwin_release_target\.tar\.gz\$"; then
+    targets="$targets $lql_darwin_release_target"
+  fi
+  expected=$(
+    printf '%s\n' "liblql-$version.tar.gz" "liblql-lua-$version.tar.gz" \
+      "liblql-$version-1.rockspec" "liblql-$version-1.src.rock"
+    for target in $targets; do
+      printf '%s\n' "liblql-$version-$target.tar.gz" "clql-$version-$target.tar.gz"
+    done
+  )
+  [ "$listed" = "$(printf '%s\n' "$expected" | LC_ALL=C sort)" ]
+)
+
 lql_source_package_output() {
   if [ "$checksum_mode" != append ]; then
     LQL_DIST_DIR=${LQL_DIST_DIR:-$1}

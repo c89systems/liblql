@@ -1,11 +1,23 @@
 #!/bin/sh
 set -eu
 
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 cd "$root"
 
 project=liblql
 dist_dir=${LQL_DIST_DIR:-dist}
+mode=${1:---complete}
+case "$mode" in
+  --complete)
+    if [ "$(realpath -m -- "$dist_dir")" != "$root/dist" ]; then
+      printf '%s\n' 'release upload list: requires the release inventory in dist/' >&2
+      exit 1
+    fi
+    dist_dir=dist
+    ;;
+  --verify-inventory) ;;
+  *) printf 'release upload list: unknown option: %s\n' "$mode" >&2; exit 1 ;;
+esac
 
 manifests=$(find "$dist_dir" -maxdepth 1 -name "$project-*-CHECKSUMS" -type f |
   sort)
@@ -18,23 +30,9 @@ if [ "$count" != 1 ]; then
 fi
 
 manifest=$(printf '%s\n' "$manifests" | sed -n '1p')
-if [ "${1:-}" = --complete ]; then
+if [ "$mode" = --complete ]; then
   . scripts/package_output.sh
-  version=${manifest##*/liblql-}
-  version=${version%-CHECKSUMS}
-  listed=$(awk '{print $2}' "$manifest" | LC_ALL=C sort)
-  targets=$lql_linux_release_targets
-  if printf '%s\n' "$listed" | grep -q -- "-$lql_darwin_release_target\.tar\.gz\$"; then
-    targets="$targets $lql_darwin_release_target"
-  fi
-  expected=$(
-    printf '%s\n' "$project-$version.tar.gz" "$project-lua-$version.tar.gz" \
-      "$project-$version-1.rockspec" "$project-$version-1.src.rock"
-    for target in $targets; do
-      printf '%s\n' "$project-$version-$target.tar.gz" "clql-$version-$target.tar.gz"
-    done
-  )
-  if [ "$listed" != "$(printf '%s\n' "$expected" | LC_ALL=C sort)" ]; then
+  if ! lql_release_manifest_is_complete "$manifest"; then
     printf '%s\n' 'release upload list: expected the complete release artifact set' >&2
     exit 1
   fi

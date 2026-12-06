@@ -256,7 +256,7 @@ loader linkage. The CLI archive does not include liblql SDK files.
 Rehearsal cleanup follows that directory's binary manifest.
 `make package-source` and `make release-lua-artifacts` stage standalone artifacts
 under `build/package-source-rehearsal` and `build/package-lua-rehearsal`.
-`make release-upload-list` requires the complete release inventory.
+`make release-upload-list` requires the complete release inventory in `dist/`.
 
 The package version and shared-library ABI generation are separate. Tagged
 source releases use the exact lightweight `vX.Y.Z` tag as the package version;
