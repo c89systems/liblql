@@ -141,9 +141,24 @@ done
 if check_sdk_version 0.0.0 0.4.0 >"$work/older.log" 2>&1; then
   fail 'accepted SDK below compatibility floor'
 fi
-grep -Fq 'requested version "0.4.1"' "$work/older.log" || {
+grep -Fq '0.4.1...<0.5.0' "$work/older.log" || {
   cat "$work/older.log"; fail 'older SDK failure did not come from the compatibility check';
 }
+for pair in 0.4.1/0.4.2 1.2.0/1.3.0; do
+  check_sdk_version "${pair%/*}" "${pair#*/}" -DLQL_FIXTURE_VERSION_COMPATIBILITY=SameMajorVersion \
+    >"$work/old-version-format.log" 2>&1 || {
+    cat "$work/old-version-format.log"; fail "compatible older SDK version file rejected for $pair";
+  }
+done
+for pair in 0.3.0/0.4.1 0.0.0/0.5.0; do
+  if check_sdk_version "${pair%/*}" "${pair#*/}" -DLQL_FIXTURE_VERSION_COMPATIBILITY=SameMajorVersion \
+    >"$work/old-version-format.log" 2>&1; then
+    fail "accepted incompatible pre-1.0 SDK with older CMake metadata: $pair"
+  fi
+  grep -Fq 'requested version range' "$work/old-version-format.log" || {
+    cat "$work/old-version-format.log"; fail 'missing incompatible SDK release line diagnostic';
+  }
+done
 for search_path in OFF ON; do
   if check_sdk_version 0.4.1 0.5.0 -DLQL_FIXTURE_VERSION_METADATA=0.4.1 \
     -DLQL_FIXTURE_SEARCH_PATH="$search_path" >"$work/version-mismatch.log" 2>&1; then

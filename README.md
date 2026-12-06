@@ -293,7 +293,8 @@ it intentionally never exports `LD_LIBRARY_PATH`.
 `LQL_LUA_SDK_PREFIX` may select another owned SDK installation under this
 checkout's generated directories. CMake discovers the shared SDK there in
 Config mode. Released and candidate builds use their source version as the
-minimum. Untagged `0.0.0` builds accept a released SDK compatible with `0.4.1`
+minimum within the CMake compatibility line above. Untagged `0.0.0` builds
+accept a released SDK compatible with `0.4.1`
 or the matching unversioned development SDK. Direct CMake builds can pass a
 prepared target SDK in `CMAKE_PREFIX_PATH` with
 `LQL_LUA_SDK_PREFIX` unset. Both paths support standard and native multiarch
