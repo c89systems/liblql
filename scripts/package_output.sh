@@ -59,7 +59,9 @@ lql_package_output() {
       esac
       dist_dir=$binary_dir
       package_stage=$dist_dir/stage
-      lql_check_package_workspace "$package_stage" || return 1
+      if [ "${2:-}" = writable ]; then
+        lql_check_package_workspace "$package_stage" || return 1
+      fi
       lql_check_package_workspace "$dist_dir/verify" || return 1
       checksum_suffix=BINARY-SHA256
       lql_check_rehearsal_inventory binary || return 1
@@ -68,7 +70,7 @@ lql_package_output() {
   esac
   sh "$root/scripts/check_owned_path.sh" "$dist_dir" || return 1
   lql_check_package_native_workspaces "$dist_dir" || return 1
-  lql_check_package_directory "$dist_dir"
+  lql_check_package_directory "$dist_dir" "${2:-}"
 }
 
 lql_paths_overlap() {
@@ -260,7 +262,7 @@ lql_source_package_output() {
   if [ "$checksum_mode" != append ]; then
     LQL_DIST_DIR=${LQL_DIST_DIR:-$1}
   fi
-  lql_package_output "$source_scope" || return 1
+  lql_package_output "$source_scope" writable || return 1
   if [ "$source_scope" = selected ] && [ -z "$rehearsal_manifest" ]; then
     printf '%s\n' 'selected rehearsal: stage the matrix before appending source artifacts' >&2
     return 1
@@ -285,7 +287,7 @@ lql_check_package_scratch() (
         exit 1
       fi
     done
-    lql_check_package_directory "$scratch" || exit 1
+    lql_check_package_directory "$scratch" writable || exit 1
   done
 )
 
@@ -299,7 +301,7 @@ lql_check_package_directory() (
     exit 1
   fi
   if [ "${2:-}" = writable ] && { [ ! -w "$existing" ] || [ ! -x "$existing" ]; }; then
-    printf 'package: workspace needs a writable, searchable directory at %s for %s\n' "$existing" "$1" >&2
+    printf 'package: need a writable, searchable directory at %s for %s\n' "$existing" "$1" >&2
     exit 1
   fi
 )

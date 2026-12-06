@@ -548,17 +548,27 @@ exec "$LQL_TEST_REAL_FIND" "$@"
 FIND
 chmod +x "$work/deny-cleanup/find"
 real_find=$(command -v find)
-if PATH="$work/deny-cleanup:$PATH" LQL_TEST_REAL_FIND="$real_find" LQL_TEST_CLEANUP_MARKER="$work/cleanup-marker" \
-  sh scripts/install_lua_sdk.sh "$root/build/release" "$readonly_sdk" >"$work/cleanup.log" 2>&1; then
-  fail 'refresh reported success after staging cleanup failed'
+current_version=$(sed -n 's/^#define LQL_VERSION "\(.*\)"/\1/p' "$root/build/lua-sdk/include/lql/version.h")
+previous_version=0.4.1
+if [[ "$current_version" == "$previous_version" ]]; then
+  previous_version=0.4.2
 fi
-grep -Fq 'failed to remove staging workspace' "$work/cleanup.log" ||
-  { cat "$work/cleanup.log"; fail 'missing staging cleanup diagnostic'; }
-[[ -d $(cat "$work/cleanup-marker")/previous ]] || fail 'cleanup fixture did not reach retirement'
-diff -qr "$root/build/lua-sdk" "$readonly_sdk" || fail 'cleanup failure changed the published SDK'
+previous_fixture=$work/version-0.6.1-$previous_version/sdk
+cp "$previous_fixture/include/lql/version.h" "$readonly_sdk/include/lql/version.h"
+cp "$previous_fixture/lib/cmake/liblql/"{liblqlConfig,liblqlConfigVersion}.cmake "$readonly_sdk/lib/cmake/liblql/"
+if ! PATH="$work/deny-cleanup:$PATH" LQL_TEST_REAL_FIND="$real_find" LQL_TEST_CLEANUP_MARKER="$work/cleanup-marker" \
+  sh scripts/install_lua_sdk.sh "$root/build/release" "$readonly_sdk" >"$work/cleanup.log" 2>&1; then
+  cat "$work/cleanup.log"; fail 'refresh reported failure after publishing the SDK'
+fi
+previous_sdk=$(cat "$work/cleanup-marker")/previous
+grep -Fq "installed SDK $current_version at $readonly_sdk. Staging cleanup failed" "$work/cleanup.log" ||
+  { cat "$work/cleanup.log"; fail 'missing post-publication cleanup diagnostic'; }
+grep -Fxq "#define LQL_VERSION \"$previous_version\"" "$previous_sdk/include/lql/version.h" ||
+  fail 'cleanup fixture did not retire the previous SDK'
+diff -qr "$root/build/lua-sdk" "$readonly_sdk" || fail 'cleanup failure affected the new SDK'
 
 cancelled_sdk=$work/cancelled-sdk
-cp -a "$root/build/lua-sdk" "$cancelled_sdk"
+cp -a "$previous_sdk" "$cancelled_sdk"
 mkdir "$work/cancel-refresh"
 cat >"$work/cancel-refresh/mv" <<'MV'
 #!/bin/sh
@@ -578,7 +588,7 @@ PATH="$work/cancel-refresh:$PATH" LQL_TEST_REAL_MV="$real_mv" \
   sh scripts/install_lua_sdk.sh "$root/build/release" "$cancelled_sdk" \
   >"$work/cancelled-sdk.log" 2>&1 && fail 'cancelled SDK refresh reported success'
 [[ -s "$work/cancel-marker" ]] || { cat "$work/cancelled-sdk.log"; fail 'refresh did not reach replacement'; }
-diff -qr "$root/build/lua-sdk" "$cancelled_sdk" || fail 'cancelled refresh failed to restore the previous SDK'
+diff -qr "$previous_sdk" "$cancelled_sdk" || fail 'cancelled refresh failed to restore the previous SDK'
 cancel_stage=$(dirname -- "$(cat "$work/cancel-marker")")
 [[ $(dirname -- "$cancel_stage") == "$(dirname -- "$cancelled_sdk")" ]] ||
   fail 'the staged SDK backup was not created beside the installation prefix'

@@ -204,7 +204,7 @@ if [[ ! -w "$binary_output/verify" ]]; then
     >"$work/make.log" 2>&1; then
     fail 'binary rehearsal accepted a read-only verification directory'
   fi
-  grep -Fq 'workspace needs a writable, searchable directory' "$work/make.log" ||
+  grep -Fq 'need a writable, searchable directory' "$work/make.log" ||
     fail 'missing read-only verification directory diagnostic'
   [[ $(count package.sh) == 0 ]] || fail 'binary rehearsal staged archives before rejecting read-only verification'
   cmp "$work/blocked-binary-checksums" "$binary_output/liblql-0.4.1-BINARY-SHA256"
@@ -638,6 +638,30 @@ NINJA
     done
   done
   grep -Fxq 'preserve this file' build/blocked-workspace || fail 'matrix replaced the blocking file'
+  readonly_output=build/readonly-artifacts
+  mkdir "$readonly_output"
+  (
+    cd "$readonly_output"
+    archive=liblql-0.4.1-x86_64-linux-gnu.tar.gz
+    printf 'existing artifact\n' >"$archive"
+    sha256sum "$archive" >liblql-0.4.1-CHECKSUMS
+  )
+  chmod 500 "$readonly_output"
+  if [[ ! -w "$readonly_output" ]]; then
+    for path in "$readonly_output" "$readonly_output/subdir"; do
+      : >"$TRACE"
+      if make --no-print-directory prerelease LQL_RELEASE_TARGETS= LQL_DIST_DIR="$path" \
+        >"$work/overlap.log" 2>&1; then
+        fail "prerelease accepted an unwritable artifact destination: $path"
+      fi
+      grep -Fq 'need a writable, searchable directory' "$work/overlap.log" ||
+        fail 'missing unwritable artifact destination diagnostic'
+      [[ ! -s "$TRACE" && ! -e "$readonly_output/subdir" ]] ||
+        fail 'prerelease started before validating its artifact destination'
+    done
+    LQL_DIST_DIR="$readonly_output" sh scripts/package_verify.sh checksums
+  fi
+  chmod 700 "$readonly_output"
   for product in SOURCE LUA; do
     if env LQL_DIST_DIR=build/selected "LQL_${product}_PACKAGE_BUILD_DIR=build/selected" \
       sh "scripts/package_${product,,}.sh" >"$work/overlap.log" 2>&1; then

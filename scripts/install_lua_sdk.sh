@@ -42,6 +42,7 @@ readelf=$(cat "$build_dir/sdk-stage-readelf.txt")
 
 # Keep the staged tree and rollback copy on the prefix's filesystem.
 parent=$(dirname -- "$prefix")
+lql_check_package_directory "$parent" writable
 mkdir -p "$parent"
 stage=$(mktemp -d "$parent/.lua-sdk-install.XXXXXXXX")
 cleanup() {
@@ -54,10 +55,13 @@ cleanup() {
       exit 1
     }
   fi
-  sh "$root/scripts/remove_path.sh" "$stage" || {
-    printf 'Lua SDK: failed to remove staging workspace: %s\n' "$stage" >&2
-    exit 1
-  }
+  if ! sh "$root/scripts/remove_path.sh" "$stage"; then
+    if [ "$status" -eq 0 ]; then
+      printf 'Lua SDK: installed SDK %s at %s. Staging cleanup failed at %s\n' "$version" "$prefix" "$stage" >&2
+    else
+      printf 'Lua SDK: failed to remove staging workspace: %s\n' "$stage" >&2
+    fi
+  fi
   exit "$status"
 }
 trap cleanup EXIT

@@ -14,7 +14,7 @@ scope=release
 if [ -n "${LQL_RELEASE_TARGETS:-}" ]; then
   scope=selected
 fi
-lql_package_output "$scope"
+lql_package_output "$scope" writable
 lql_check_release_package_output
 # Resolve output and validate the staging inputs before starting any producer.
 export LQL_DIST_DIR="$release_dir"

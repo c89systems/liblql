@@ -19,7 +19,7 @@ project=liblql
 preset=${target}-release
 build_dir=build/$preset
 . scripts/package_output.sh
-lql_package_output "$scope"
+lql_package_output "$scope" writable
 if [ "$scope" = release ]; then
   lql_check_release_package_output
 fi
