@@ -170,6 +170,25 @@ lql_check_lua_package_prerequisites() {
   fi
 }
 
+lql_ninja_target_is_current() (
+  plan=$(LC_ALL=C ninja -C "$1" -n "$2") || exit 1
+  printf '%s\n' "$plan" | grep -Fxq 'ninja: no work to do.'
+)
+
+lql_check_selected_lua_freshness() (
+  release="$1/build/release"
+  debug_lua="$1/build/debug-lua"
+  sdk="$1/build/lua-sdk"
+  if ! lql_ninja_target_is_current "$release" lql_shared ||
+     ! cmp -s "$release/liblql.so.0" "$sdk/lib/liblql.so.0" ||
+     ! cmp -s "$release/generated/include/lql/version.h" "$sdk/include/lql/version.h" ||
+     ! cmp -s "$1/include/lql/lql.h" "$sdk/include/lql/lql.h" ||
+     ! lql_ninja_target_is_current "$debug_lua" lql_lua_runner; then
+    printf '%s\n' 'package verify: native Lua prerequisites are stale. Run make build-debug-lua before selecting targets.' >&2
+    exit 1
+  fi
+)
+
 lql_check_release_package_output() (
   for rehearsal in "$lql_source_rehearsal" "$lql_lua_rehearsal"; do
     if lql_paths_overlap "$release_dir" "$(realpath -m -- "$rehearsal")"; then
@@ -254,6 +273,10 @@ lql_check_package_directory() (
 lql_check_package_workspace() (
   workspace=$(realpath -m -- "$1")
   sh "$root/scripts/check_owned_path.sh" --no-symlinks "$1" || exit 1
+  case "$workspace" in
+    "$root/build/"*) ;;
+    *) printf 'package: workspace must be under build/: %s\n' "$1" >&2; exit 1 ;;
+  esac
   lql_check_package_lua_workspaces "$workspace" || exit 1
   lql_check_package_directory "$workspace" || exit 1
   if [ -d "$workspace" ]; then

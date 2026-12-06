@@ -400,6 +400,40 @@ RUNNER
   done
   rm build/lua-sdk/lib/liblql.so
   ln -s liblql.so.0 build/lua-sdk/lib/liblql.so
+  # A real Ninja dependency graph can distinguish fresh and stale inputs even
+  # when the SDK, runner and archives all retain the same version.
+  mkdir -p include/lql build/release/generated/include/lql
+  cp build/lua-sdk/include/lql/lql.h include/lql/lql.h
+  cp build/lua-sdk/include/lql/version.h build/release/generated/include/lql/version.h
+  cp build/lua-sdk/lib/liblql.so.0 build/native-input
+  cp build/debug-lua/lql_lua_runner build/runner-input
+  cat >build/release/build.ninja <<'NINJA'
+rule copy
+  command = cp $in $out
+build liblql.so.0: copy ../native-input
+build lql_shared: phony liblql.so.0
+NINJA
+  cat >build/debug-lua/build.ninja <<'NINJA'
+rule copy
+  command = cp $in $out && chmod u+x $out
+build lql_lua_runner: copy ../runner-input
+NINJA
+  ninja -C build/release lql_shared
+  ninja -C build/debug-lua lql_lua_runner
+  for input in build/native-input build/runner-input; do
+    cp "$input" "$work/current-input"
+    printf 'changed input at the same version\n' >>"$input"
+    if make --no-print-directory release-matrix LQL_DIST_DIR=build/selected LQL_RELEASE_TARGETS=x86_64-linux-gnu \
+      >"$work/overlap.log" 2>&1; then
+      fail "selected matrix accepted stale build input $input"
+    fi
+    grep -Fq 'native Lua prerequisites are stale' "$work/overlap.log" ||
+      fail "missing stale Lua input diagnostic for $input"
+    [[ ! -s "$TRACE" && ! -e build/selected ]] || fail 'selected matrix staged with stale Lua prerequisites'
+    mv "$work/current-input" "$input"
+    ninja -C build/release lql_shared
+    ninja -C build/debug-lua lql_lua_runner
+  done
   for operation in release-matrix cross-build; do
     : >"$TRACE"
     make --no-print-directory "$operation" LQL_DIST_DIR=build/selected LQL_RELEASE_TARGETS=x86_64-linux-gnu \
@@ -437,6 +471,19 @@ RUNNER
     (cd "$directory" && sha256sum -c liblql-0.4.1-CHECKSUMS) >/dev/null
   done
   source_output=build/package-source-rehearsal
+  for workspace in dist/rehearsal .cache/rehearsal; do
+    if LQL_DIST_DIR=build/selected LQL_RELEASE_TARGETS=x86_64-linux-gnu LQL_PACKAGE_VERIFY_DIR="$workspace" \
+      sh scripts/package_matrix.sh --check-inputs >"$work/overlap.log" 2>&1; then
+      fail "matrix preflight accepted workspace $workspace outside build/"
+    fi
+    grep -Fq 'workspace must be under build/' "$work/overlap.log" || fail 'missing matrix scratch boundary diagnostic'
+    if LQL_DIST_DIR="$source_output" LQL_PACKAGE_VERIFY_DIR="$workspace" \
+      sh scripts/package_verify.sh source >"$work/overlap.log" 2>&1; then
+      fail "direct verification accepted workspace $workspace outside build/"
+    fi
+    grep -Fq 'workspace must be under build/' "$work/overlap.log" || fail 'missing verification scratch boundary diagnostic'
+    [[ ! -e "$workspace" ]] || fail "packaging wrote to $workspace outside build/"
+  done
   ln -s package-source-rehearsal build/source-extraction-alias
   for work_path in "$source_output" build/source-extraction-alias; do
     : >"$TRACE"

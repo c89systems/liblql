@@ -759,6 +759,9 @@ verify_lua_src_rock() {
   # SDK, then execute them with the selected collection's Lua runtime.
   release_tree=$(realpath -m "$work/released-lua-tree")
   lql_check_lua_package_prerequisites "$repo" "$version"
+  if [ "$scope" = selected ]; then
+    lql_check_selected_lua_freshness "$repo"
+  fi
   description=$(scripts/cpkt-toolchains.sh discover x86_64-linux-gnu)
   lua_cc=$(printf '%s\n' "$description" | sed -n 's/^cc=//p')
   (

@@ -57,6 +57,7 @@ require_toolchain() {
 
 if [ "$scope" = selected ]; then
   lql_check_lua_package_prerequisites "$root" "$version"
+  lql_check_selected_lua_freshness "$root"
   for target do
     require_toolchain "$target"
   done

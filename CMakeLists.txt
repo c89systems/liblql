@@ -348,7 +348,8 @@ endif()
 if(LQL_BUILD_LUA)
   include(LqlLuaSdk)
   lql_prepare_lua_runtime(LQL_LUA_SOURCE_DIR)
-  file(GLOB LQL_LUA_RUNTIME_SOURCES CONFIGURE_DEPENDS
+  # The pinned archive fixes the runtime source list at configure time.
+  file(GLOB LQL_LUA_RUNTIME_SOURCES
     "${LQL_LUA_SOURCE_DIR}/src/*.c")
   list(REMOVE_ITEM LQL_LUA_RUNTIME_SOURCES
     "${LQL_LUA_SOURCE_DIR}/src/lua.c"

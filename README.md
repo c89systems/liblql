@@ -200,7 +200,7 @@ Darwin validation and packaging share explicit preset settings that compile
 tests under Clang on both cold and warm builds. Packaging does not execute
 Darwin test binaries on Linux.
 
-Output overrides must stay in this checkout's `build/`, `dist/` or `.cache/`.
+Packaging scratch and extraction workspaces stay under this checkout's `build/`.
 Cache overrides use `build/`, `.cache/` or the declared global cpkt cache.
 Cleanup rejects traversal and symlinks into other locations. Archive verification
 checks actual target architecture, exact public exports, shared/static installed
