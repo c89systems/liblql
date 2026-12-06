@@ -192,6 +192,7 @@ cp "$root/scripts/"{build_lua_rock.sh,package_matrix.sh,package_source.sh,packag
   cd "$checkout"
   root=$checkout
   unset LQL_PACKAGE_VERIFY_DIR LQL_SOURCE_PACKAGE_BUILD_DIR LQL_LUA_PACKAGE_BUILD_DIR
+  unset LQL_SOURCE_REHEARSAL_DIR LQL_LUA_REHEARSAL_DIR
   export LQL_DIST_DIR=dist LQL_BINARY_PACKAGE_DIR=build/rehearsal
   : >"$TRACE"
   if make --no-print-directory lua-rock LQL_LUA_SDK_PREFIX=build/luarocks/sdk \
@@ -299,6 +300,29 @@ cp "$root/scripts/"{build_lua_rock.sh,package_matrix.sh,package_source.sh,packag
   LQL_DIST_DIR=build/selected LQL_RELEASE_TARGETS=x86_64-linux-gnu \
     sh scripts/package_matrix.sh --check-inputs
   [[ ! -e build/selected ]] || fail 'matrix input check created outputs'
+  for directory in build/package-source-rehearsal build/package-lua-rehearsal build/custom-rehearsal; do
+    mkdir "$directory"
+    (
+      cd "$directory"
+      artifact=liblql-0.4.1.tar.gz
+      if [[ ${directory##*/} == package-lua-rehearsal ]]; then artifact=liblql-lua-0.4.1.tar.gz; fi
+      printf 'standalone artifact\n' >"$artifact"
+      sha256sum "$artifact" >liblql-0.4.1-CHECKSUMS
+    )
+    ln -s "${directory##*/}" build/rehearsal-output-alias
+    for output in "$directory" build/rehearsal-output-alias; do
+      : >"$TRACE"
+      if make --no-print-directory release-matrix LQL_RELEASE_TARGETS= LQL_DIST_DIR="$output" \
+        >"$work/overlap.log" 2>&1; then
+        fail "full matrix accepted a standalone rehearsal output: $output"
+      fi
+      grep -Eq 'overlaps standalone rehearsal|contains a standalone rehearsal manifest' "$work/overlap.log" ||
+        fail 'missing standalone rehearsal diagnostic'
+      [[ ! -s "$TRACE" ]] || fail 'matrix started prerequisites before rejecting a standalone rehearsal'
+    done
+    rm build/rehearsal-output-alias
+    (cd "$directory" && sha256sum -c liblql-0.4.1-CHECKSUMS) >/dev/null
+  done
   for output in build/package-source build/package-source-version build/package-lua \
     build/package-lua-version build/package-verify; do
     : >"$TRACE"

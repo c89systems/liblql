@@ -4,6 +4,7 @@ lql_linux_release_targets='x86_64-linux-gnu x86_64-linux-musl aarch64-linux-gnu 
 lql_darwin_release_target=arm64-apple-darwin
 lql_source_stage=${LQL_SOURCE_PACKAGE_BUILD_DIR:-build/package-source}
 lql_source_version_stage=build/package-source-version
+lql_source_rehearsal=${LQL_SOURCE_REHEARSAL_DIR:-build/package-source-rehearsal}
 lql_lua_stage=${LQL_LUA_PACKAGE_BUILD_DIR:-build/package-lua}
 lql_lua_version_stage=build/package-lua-version
 lql_lua_rehearsal=${LQL_LUA_REHEARSAL_DIR:-build/package-lua-rehearsal}
@@ -114,6 +115,32 @@ lql_verify_package_manifest() (
   fi
   cd "$dist_dir" || exit 1
   sha256sum --strict -c -- "${manifest##*/}" >/dev/null
+)
+
+lql_check_matrix_output() (
+  for rehearsal in "$lql_source_rehearsal" "$lql_lua_rehearsal"; do
+    if lql_paths_overlap "$release_dir" "$(realpath -m -- "$rehearsal")"; then
+      printf 'package matrix: output overlaps standalone rehearsal: %s\n' "$rehearsal" >&2
+      exit 1
+    fi
+  done
+  # Standalone manifests in custom build directories contain source payloads
+  # alone. A partial matrix starts with a binary package in its manifest.
+  case "$release_dir" in
+    "$root/build/"*) ;;
+    *) exit 0 ;;
+  esac
+  for manifest in "$release_dir"/liblql-*-CHECKSUMS; do
+    [ -f "$manifest" ] || continue
+    if awk '
+      $2 ~ /^(liblql|clql)-[0-9]+\.[0-9]+\.[0-9]+-[[:alnum:]_-]+\.tar\.gz$/ { binary = 1 }
+      END { exit !binary }
+    ' "$manifest"; then
+      continue
+    fi
+    printf 'package matrix: output contains a standalone rehearsal manifest: %s\n' "$manifest" >&2
+    exit 1
+  done
 )
 
 lql_source_package_output() {

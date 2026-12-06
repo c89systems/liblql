@@ -118,8 +118,11 @@ for source in explicit cmake environment; do
   grep -Fx "liblql_DIR:PATH=$multiarch_sdk/$multiarch/cmake/liblql" \
     "$work/runner/CMakeCache.txt" >/dev/null
 done
-cmake --build "$work/runner" --target lql_lua_runner >>"$work/multiarch.log" 2>&1 || {
-  cat "$work/multiarch.log"; fail 'multiarch SDK runner link failed';
+mkdir -p "$work/shadow-include/lql"
+printf '#error CPATH header shadowed the selected SDK\n' >"$work/shadow-include/lql/lql.h"
+CPATH="$work/shadow-include" cmake --build "$work/runner" --target lql_lua_runner lql_lua_core \
+  >>"$work/multiarch.log" 2>&1 || {
+  cat "$work/multiarch.log"; fail 'multiarch SDK compile or link failed';
 }
 
 # Exercise compatibility independently of release refs and local tool caches.

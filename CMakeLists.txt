@@ -365,6 +365,7 @@ if(LQL_BUILD_LUA)
   set_target_properties(lql_lua_core PROPERTIES
     PREFIX ""
     OUTPUT_NAME core
+    NO_SYSTEM_FROM_IMPORTED TRUE
     SKIP_BUILD_RPATH TRUE
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/lua/lql")
   target_link_libraries(lql_lua_core PRIVATE liblql::lql_shared)
@@ -373,7 +374,7 @@ if(LQL_BUILD_LUA)
   lql_configure_c89_target(lql_lua_core)
 
   add_executable(lql_lua_runner tools/lql_lua_runner.c)
-  set_target_properties(lql_lua_runner PROPERTIES ENABLE_EXPORTS ON)
+  set_target_properties(lql_lua_runner PROPERTIES ENABLE_EXPORTS ON NO_SYSTEM_FROM_IMPORTED TRUE)
   target_include_directories(lql_lua_runner SYSTEM PRIVATE
     "${LQL_LUA_SOURCE_DIR}/src")
   target_link_libraries(lql_lua_runner PRIVATE lql_lua_runtime
@@ -381,6 +382,7 @@ if(LQL_BUILD_LUA)
   lql_configure_development_runtime(lql_lua_runner "$<TARGET_FILE_DIR:liblql::lql_shared>")
   if(BUILD_TESTING)
     add_executable(lql_lua_fault_test tests/lua_fault_test.c lua/lql_core.c)
+    set_target_properties(lql_lua_fault_test PROPERTIES NO_SYSTEM_FROM_IMPORTED TRUE)
     target_include_directories(lql_lua_fault_test SYSTEM PRIVATE
       "${LQL_LUA_SOURCE_DIR}/src")
     target_link_libraries(lql_lua_fault_test PRIVATE lql_lua_runtime

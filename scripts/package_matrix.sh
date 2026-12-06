@@ -15,6 +15,7 @@ if [ -n "${LQL_RELEASE_TARGETS:-}" ]; then
   scope=selected
 fi
 lql_package_output "$scope"
+lql_check_matrix_output
 # Resolve output and validate the staging inputs before starting any producer.
 export LQL_DIST_DIR="$release_dir"
 lql_check_package_workspace "$package_stage"
