@@ -200,6 +200,11 @@ cp "$root/scripts/"{build_lua_rock.sh,package_matrix.sh,package_source.sh,packag
 cp "$root/scripts/check_source_manifest_exactness.sh" "$checkout/scripts/"
 cp "$work/step" "$checkout/scripts/cross_build.sh"
 printf '#!/bin/sh\nprintf "%%s\\n" 0.4.1\n' >"$checkout/scripts/print_release_version.sh"
+cat >>"$checkout/scripts/package_output.sh" <<'RUNNER'
+lql_lua_runner_uses_sdk() {
+  grep -Fxq "$2/lib/liblql.so.0" "$1"
+}
+RUNNER
 (
   cd "$checkout"
   root=$checkout
@@ -345,8 +350,16 @@ printf '#!/bin/sh\nprintf "%%s\\n" 0.4.1\n' >"$checkout/scripts/print_release_ve
   mkdir -p build/lua-sdk/include/lql build/lua-sdk/lib build/debug-lua/lua-5.5.1/src
   touch build/lua-sdk/include/lql/lql.h build/lua-sdk/lib/liblql.so.0 build/debug-lua/lua-5.5.1/src/lua.h
   printf '#define LQL_VERSION "0.4.1"\n' >build/lua-sdk/include/lql/version.h
-  : >build/debug-lua/lql_lua_runner
+  printf '%s\n' "$checkout/build/alternate-sdk/lib/liblql.so.0" >build/debug-lua/lql_lua_runner
   chmod +x build/debug-lua/lql_lua_runner
+  if make --no-print-directory release-matrix LQL_DIST_DIR=build/selected LQL_RELEASE_TARGETS=x86_64-linux-gnu \
+    >"$work/overlap.log" 2>&1; then
+    fail 'selected matrix accepted a Lua runner loading a different SDK'
+  fi
+  grep -Fq 'Lua runner does not load the prepared native SDK' "$work/overlap.log" ||
+    fail 'missing mismatched runner prerequisite diagnostic'
+  [[ ! -s "$TRACE" && ! -e build/selected ]] || fail 'selected matrix wrote outputs before checking the Lua runner'
+  printf '%s\n' "$checkout/build/lua-sdk/lib/liblql.so.0" >build/debug-lua/lql_lua_runner
   for operation in release-matrix cross-build; do
     : >"$TRACE"
     make --no-print-directory "$operation" LQL_DIST_DIR=build/selected LQL_RELEASE_TARGETS=x86_64-linux-gnu \

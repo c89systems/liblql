@@ -2,6 +2,7 @@
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+. "$root/scripts/package_output.sh"
 tree=${LQL_LUAROCKS_TREE:-$root/build/luarocks}
 sdk_prefix=${LQL_LUA_SDK_PREFIX:-$root/build/lua-sdk}
 runner_build=${LQL_LUA_RUNNER_BUILD_DIR:-$root/build/lua-rock-check-runner}
@@ -57,20 +58,9 @@ if [ -e "$root/lua/lql_core.o" ]; then
   printf 'lua-rock: LuaRocks generated object in source tree: lua/lql_core.o\n' >&2
   exit 1
 fi
-requested_sdk_library=$(readlink -f "$sdk_prefix/lib/liblql.so.0")
-runner_uses_requested_sdk() {
-  [ -x "$1" ] || return 1
-  runner_trace=$(LD_TRACE_LOADED_OBJECTS=1 "$1") || return 1
-  loaded_sdk_library=$(printf '%s\n' "$runner_trace" |
-    sed -n 's/^[[:space:]]*liblql\.so\.0 => \([^[:space:]]*\).*/\1/p' | sed -n '1p')
-  [ -n "$loaded_sdk_library" ] || return 1
-  loaded_sdk_library=$(readlink -f "$loaded_sdk_library") || return 1
-  [ "$loaded_sdk_library" = "$requested_sdk_library" ]
-}
-
 if [ -n "${LQL_LUA_RUNNER:-}" ]; then
   lua_runner=$LQL_LUA_RUNNER
-elif runner_uses_requested_sdk "$root/build/debug-lua/lql_lua_runner"; then
+elif lql_lua_runner_uses_sdk "$root/build/debug-lua/lql_lua_runner" "$sdk_prefix"; then
   lua_runner=$root/build/debug-lua/lql_lua_runner
 else
   sh "$root/scripts/check_owned_path.sh" "$runner_build"
@@ -90,10 +80,10 @@ if [ ! -x "$lua_runner" ]; then
   printf 'lua-rock: Lua runner not found: %s\n' "$lua_runner" >&2
   exit 1
 fi
-if ! runner_uses_requested_sdk "$lua_runner"; then
+if ! lql_lua_runner_uses_sdk "$lua_runner" "$sdk_prefix"; then
   printf 'lua-rock: runner does not load the requested SDK: %s/lib/liblql.so.0\n' \
     "$sdk_prefix" >&2
-  printf '%s\n' "$runner_trace" >&2
+  printf '%s\n' "$lql_lua_runner_trace" >&2
   exit 1
 fi
 

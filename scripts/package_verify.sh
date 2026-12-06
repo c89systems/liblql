@@ -755,7 +755,7 @@ verify_lua_src_rock() {
   # Build the exact extracted source-rock bytes against the installed public
   # SDK, then execute them with the selected collection's Lua runtime.
   release_tree=$(realpath -m "$work/released-lua-tree")
-  lql_check_lua_package_prerequisites "$repo"
+  lql_check_lua_package_prerequisites "$repo" "$version"
   description=$(scripts/cpkt-toolchains.sh discover x86_64-linux-gnu)
   lua_cc=$(printf '%s\n' "$description" | sed -n 's/^cc=//p')
   (

@@ -41,6 +41,8 @@ for selected in alternate-one alternate-two default; do
       sh scripts/check_lua_rock.sh >"$work/mismatch.log" 2>&1 &&
       fail 'accepted explicitly mismatched runner'
     grep -F 'runner does not load the requested SDK' "$work/mismatch.log" >/dev/null
+    grep -Fq "liblql.so.0 => $root/build/lua-sdk/lib/liblql.so.0" "$work/mismatch.log" ||
+      fail 'mismatched runner diagnostic omitted its loaded SDK'
   else
     # Reconfiguring the alternate runner would change this cached SDK prefix.
     # Leaving it alone proves the matching prepared default runner was reused.

@@ -125,6 +125,16 @@ lql_verify_package_manifest() (
   sha256sum --strict --quiet -c -- "${manifest##*/}" >&2
 )
 
+lql_lua_runner_uses_sdk() {
+  lql_lua_runner_trace=
+  [ -x "$1" ] || return 1
+  lql_requested_library=$(readlink -e -- "$2/lib/liblql.so.0") || return 1
+  lql_lua_runner_trace=$(LD_TRACE_LOADED_OBJECTS=1 "$1") || return 1
+  lql_loaded_library=$(printf '%s\n' "$lql_lua_runner_trace" |
+    sed -n 's/^[[:space:]]*liblql\.so\.0 => \(.*\) (0x[[:xdigit:]]*)$/\1/p' | sed -n '1p')
+  [ -n "$lql_loaded_library" ] && [ "$(readlink -e -- "$lql_loaded_library")" = "$lql_requested_library" ]
+}
+
 lql_check_lua_package_prerequisites() {
   sdk_prefix=$1/build/lua-sdk
   lua_include=$1/build/debug-lua/lua-5.5.1/src
@@ -134,8 +144,12 @@ lql_check_lua_package_prerequisites() {
     printf '%s\n' 'package verify: prepare native Lua prerequisites with make build-debug-lua' >&2
     return 1
   fi
-  if [ "$#" -gt 1 ] && ! grep -Fxq "#define LQL_VERSION \"$2\"" "$sdk_prefix/include/lql/version.h"; then
+  if ! grep -Fxq "#define LQL_VERSION \"$2\"" "$sdk_prefix/include/lql/version.h"; then
     printf 'package verify: prepare the native Lua SDK for %s with make build-debug-lua\n' "$2" >&2
+    return 1
+  fi
+  if ! lql_lua_runner_uses_sdk "$lua_runner" "$sdk_prefix"; then
+    printf '%s\n' 'package verify: Lua runner does not load the prepared native SDK. Run make build-debug-lua.' >&2
     return 1
   fi
 }
