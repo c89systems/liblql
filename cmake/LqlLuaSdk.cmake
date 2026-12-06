@@ -32,8 +32,8 @@ set(lql_sdk_find_args CONFIG PATH_SUFFIXES ${lql_sdk_suffixes} ${lql_sdk_search_
 if(LQL_RESOLVED_VERSION STREQUAL "0.0.0")
   find_package(liblql "${LQL_SDK_MIN_VERSION}" QUIET ${lql_sdk_find_args})
   if(NOT liblql_FOUND)
-    # A checkout's unversioned SDK is only usable by untagged builds.
-    find_package(liblql QUIET ${lql_sdk_find_args})
+    # Match the local development identity after the released SDK search fails.
+    find_package(liblql 0.0.0 EXACT QUIET ${lql_sdk_find_args})
   endif()
 else()
   find_package(liblql "${LQL_SDK_MIN_VERSION}" REQUIRED ${lql_sdk_find_args})

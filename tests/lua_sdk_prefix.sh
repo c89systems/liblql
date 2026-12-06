@@ -245,6 +245,10 @@ for pair in 0.0.0/0.4.0 0.6.1/0.4.0 0.6.1/0.0.0; do
     cat "$work/older.log"; fail 'older SDK failure did not come from the compatibility check';
   }
 done
+check_sdk_version 0.0.0 0.0.0 -DLQL_FIXTURE_SEARCH_PATH=ON \
+  -DCMAKE_PREFIX_PATH="$work/version-0.0.0-0.4.0/sdk" >"$work/development-version.log" 2>&1 || {
+  cat "$work/development-version.log"; fail 'an older released SDK blocked discovery of the development SDK';
+}
 check_sdk_version 0.6.1 0.4.1 -DLQL_FIXTURE_VERSION_COMPATIBILITY=SameMajorVersion \
   >"$work/published-version-format.log" 2>&1 || {
   cat "$work/published-version-format.log"; fail 'published SDK version metadata rejected at the floor';

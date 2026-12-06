@@ -195,6 +195,22 @@ grep -Fq 'expected a directory' "$work/make.log" || fail 'missing binary workspa
 cmp "$work/blocked-binary-checksums" "$binary_output/liblql-0.4.1-BINARY-SHA256"
 (cd "$binary_output" && sha256sum -c liblql-0.4.1-BINARY-SHA256) >/dev/null
 grep -Fxq 'locally maintained' "$binary_output/verify" || fail 'binary rehearsal replaced the blocking file'
+rm "$binary_output/verify"
+mkdir "$binary_output/verify"
+chmod 500 "$binary_output/verify"
+if [[ ! -w "$binary_output/verify" ]]; then
+  : >"$TRACE"
+  if make --no-print-directory -C "$checkout" package-verify LQL_BINARY_PACKAGE_DIR="$binary_output" \
+    >"$work/make.log" 2>&1; then
+    fail 'binary rehearsal accepted a read-only verification directory'
+  fi
+  grep -Fq 'workspace needs a writable, searchable directory' "$work/make.log" ||
+    fail 'missing read-only verification directory diagnostic'
+  [[ $(count package.sh) == 0 ]] || fail 'binary rehearsal staged archives before rejecting read-only verification'
+  cmp "$work/blocked-binary-checksums" "$binary_output/liblql-0.4.1-BINARY-SHA256"
+  (cd "$binary_output" && sha256sum -c liblql-0.4.1-BINARY-SHA256) >/dev/null
+fi
+chmod 700 "$binary_output/verify"
 cp "$root/scripts/check_owned_path.sh" "$checkout/scripts/"
 cp "$root/scripts/check_development_runtime.sh" "$checkout/scripts/"
 cp "$root/scripts/"{build_lua_rock.sh,package_matrix.sh,package_source.sh,package_lua.sh} "$checkout/scripts/"

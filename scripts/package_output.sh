@@ -298,6 +298,10 @@ lql_check_package_directory() (
     printf 'package: expected a directory at %s for %s\n' "$existing" "$1" >&2
     exit 1
   fi
+  if [ "${2:-}" = writable ] && { [ ! -w "$existing" ] || [ ! -x "$existing" ]; }; then
+    printf 'package: workspace needs a writable, searchable directory at %s for %s\n' "$existing" "$1" >&2
+    exit 1
+  fi
 )
 
 lql_check_package_workspace() (
@@ -308,7 +312,7 @@ lql_check_package_workspace() (
     *) printf 'package: workspace must be under build/: %s\n' "$1" >&2; exit 1 ;;
   esac
   lql_check_package_native_workspaces "$workspace" || exit 1
-  lql_check_package_directory "$workspace" || exit 1
+  lql_check_package_directory "$workspace" writable || exit 1
   if [ -d "$workspace" ]; then
     existing_manifest=$(find "$workspace" \
       \( -name 'liblql-*-CHECKSUMS' -o -name 'liblql-*-BINARY-SHA256' \
