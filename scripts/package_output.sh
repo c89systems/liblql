@@ -67,7 +67,7 @@ lql_package_output() {
     *) printf 'package: unknown output scope: %s\n' "$1" >&2; return 1 ;;
   esac
   sh "$root/scripts/check_owned_path.sh" "$dist_dir" || return 1
-  lql_check_package_lua_workspaces "$dist_dir" || return 1
+  lql_check_package_native_workspaces "$dist_dir" || return 1
   lql_check_package_directory "$dist_dir"
 }
 
@@ -77,13 +77,12 @@ lql_paths_overlap() {
   return 1
 }
 
-lql_check_package_lua_workspaces() (
-  sdk=$(realpath -m -- "$root/build/lua-sdk") || exit 1
-  runner=$(realpath -m -- "$root/build/debug-lua") || exit 1
-  for path do
-    workspace=$(realpath -m -- "$path") || exit 1
-    if lql_paths_overlap "$workspace" "$sdk" || lql_paths_overlap "$workspace" "$runner"; then
-      printf 'package: path overlaps a native Lua workspace: %s\n' "$path" >&2
+lql_check_package_native_workspaces() (
+  workspace=$(realpath -m -- "$1") || exit 1
+  for directory in release lua-sdk debug-lua; do
+    native=$(realpath -m -- "$root/build/$directory") || exit 1
+    if lql_paths_overlap "$workspace" "$native"; then
+      printf 'package: path overlaps a native SDK or Lua workspace (%s): %s\n' "$native" "$1" >&2
       exit 1
     fi
   done
@@ -277,7 +276,7 @@ lql_check_package_workspace() (
     "$root/build/"*) ;;
     *) printf 'package: workspace must be under build/: %s\n' "$1" >&2; exit 1 ;;
   esac
-  lql_check_package_lua_workspaces "$workspace" || exit 1
+  lql_check_package_native_workspaces "$workspace" || exit 1
   lql_check_package_directory "$workspace" || exit 1
   if [ -d "$workspace" ]; then
     existing_manifest=$(find "$workspace" \

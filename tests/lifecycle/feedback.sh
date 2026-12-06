@@ -515,17 +515,17 @@ NINJA
     [[ ! -s "$TRACE" ]] || fail 'test-all staged packages before validating source verification paths'
     (cd "$source_output" && sha256sum -c liblql-0.4.1-CHECKSUMS) >/dev/null
   done
-  for workspace in build/lua-sdk build/debug-lua; do
+  for workspace in build/release build/lua-sdk build/debug-lua; do
     : >"$TRACE"
     ln -s "${workspace#build/}" build/borrowed-lua
-    for output in "$workspace/rehearsal" build/borrowed-lua/rehearsal; do
+    for output in "$workspace" build/borrowed-lua "$workspace/rehearsal" build/borrowed-lua/rehearsal; do
       if make --no-print-directory release-matrix LQL_RELEASE_TARGETS=x86_64-linux-gnu \
         LQL_DIST_DIR="$output" >"$work/overlap.log" 2>&1; then
         fail 'matrix accepted output in a borrowed Lua workspace'
       fi
-      grep -Fq 'path overlaps a native Lua workspace' "$work/overlap.log" ||
-        fail 'missing borrowed Lua output diagnostic'
-      [[ ! -s "$TRACE" && ! -e "$output" ]] || fail 'matrix touched a borrowed Lua workspace'
+      grep -Fq "path overlaps a native SDK or Lua workspace ($checkout/$workspace)" "$work/overlap.log" ||
+        fail 'missing borrowed SDK or Lua output diagnostic'
+      [[ ! -s "$TRACE" && ! -e "$workspace/rehearsal" ]] || fail 'matrix touched a borrowed workspace'
     done
     rm build/borrowed-lua
     for setting in LQL_SOURCE_PACKAGE_BUILD_DIR LQL_LUA_PACKAGE_BUILD_DIR LQL_PACKAGE_VERIFY_DIR; do
@@ -533,10 +533,17 @@ NINJA
         sh scripts/package_matrix.sh --check-inputs >"$work/overlap.log" 2>&1; then
         fail "matrix accepted a borrowed Lua workspace through $setting"
       fi
-      grep -Fq 'path overlaps a native Lua workspace' "$work/overlap.log" ||
-        fail "missing borrowed Lua workspace diagnostic for $setting"
-      [[ ! -s "$TRACE" && ! -e "$workspace/rehearsal" ]] || fail 'preflight touched a borrowed Lua workspace'
+      grep -Fq "path overlaps a native SDK or Lua workspace ($checkout/$workspace)" "$work/overlap.log" ||
+        fail "missing borrowed SDK or Lua workspace diagnostic for $setting"
+      [[ ! -s "$TRACE" && ! -e "$workspace/rehearsal" ]] || fail 'preflight touched a borrowed workspace'
     done
+    if LQL_DIST_DIR="$source_output" LQL_PACKAGE_VERIFY_DIR="$workspace/rehearsal" \
+      sh scripts/package_verify.sh source >"$work/overlap.log" 2>&1; then
+      fail 'direct verification accepted a borrowed workspace'
+    fi
+    grep -Fq "path overlaps a native SDK or Lua workspace ($checkout/$workspace)" "$work/overlap.log" ||
+      fail 'missing direct verification workspace diagnostic'
+    [[ ! -e "$workspace/rehearsal" ]] || fail 'verification touched a borrowed workspace'
   done
   for output in build/package-source build/package-lua build/package-verify; do
     : >"$TRACE"
