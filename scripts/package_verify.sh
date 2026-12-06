@@ -636,10 +636,16 @@ verify_lua_source_archive() {
   fi
   mkdir -p "$extract_dir"
   tar -xzf "$archive" -C "$extract_dir"
-  roots=$(find "$extract_dir" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
-  if [ "$roots" != "$root" ]; then
-    printf 'package verify: Lua source archive root mismatch: expected %s got %s\n' \
+  roots=$(find "$extract_dir" -mindepth 1 -maxdepth 1 -printf '%y %f\n')
+  if [ "$roots" != "d $root" ]; then
+    printf 'package verify: Lua source archive root mismatch: expected directory %s, got %s\n' \
       "$root" "$roots" >&2
+    exit 1
+  fi
+  unexpected=$(find "$prefix" -mindepth 1 \
+    \( \( ! -type d ! -type f \) -o \( -type f -links +1 \) \) -print -quit)
+  if [ -n "$unexpected" ]; then
+    printf 'package verify: Lua source archive contains a link or special file: %s\n' "$unexpected" >&2
     exit 1
   fi
   for path in \
@@ -729,12 +735,19 @@ verify_lua_src_rock() {
   sh scripts/remove_path.sh "$extract_dir"
   mkdir -p "$extract_dir"
   unzip -q "$rock" -d "$extract_dir"
+  unexpected=$(find "$extract_dir" -mindepth 1 ! -type f -print -quit)
+  if [ -n "$unexpected" ]; then
+    printf 'package verify: Lua source rock contains a non-file entry: %s\n' "$unexpected" >&2
+    exit 1
+  fi
   for path in "$project-$version-1.rockspec" "$project-lua-$version.tar.gz"; do
-    if [ ! -f "$extract_dir/$path" ]; then
-      printf 'package verify: source rock missing payload: %s\n' "$path" >&2
+    if [ ! -f "$extract_dir/$path" ] || [ -L "$extract_dir/$path" ]; then
+      printf 'package verify: source rock requires a regular payload file: %s\n' "$path" >&2
       exit 1
     fi
   done
+  rock_files=$(find "$extract_dir" -mindepth 1 -printf '%y %P\n' | LC_ALL=C sort)
+  expected_rock_files=$(printf 'f %s\n' "$project-$version-1.rockspec" "$project-lua-$version.tar.gz" | LC_ALL=C sort)
   cmp -s "$dist_dir/$project-$version-1.rockspec" \
     "$extract_dir/$project-$version-1.rockspec" || {
       printf 'package verify: source rock rockspec differs from dist rockspec\n' >&2
@@ -759,6 +772,10 @@ verify_lua_src_rock() {
     { [ -n "$toolchain_cache" ] && grep -R -a -n -F "$toolchain_cache" "$extract_dir" >/dev/null; } ||
     grep -R -a -n -E 'file://|/tmp/|/var/tmp/' "$extract_dir" >/dev/null; then
     printf 'package verify: local path leaked into Lua source rock: %s\n' "$rock" >&2
+    exit 1
+  fi
+  if [ "$rock_files" != "$expected_rock_files" ]; then
+    printf 'package verify: Lua source rock contains unexpected payload entries: %s\n' "$rock" >&2
     exit 1
   fi
   # Build the exact extracted source-rock bytes against the installed public
@@ -804,7 +821,7 @@ elif [ "$target_arg" = "all" ]; then
         verify_lua_rockspec
         ;;
       "$project-$version-1.src.rock")
-        verify_lua_src_rock
+        # Verify the source archive and rockspec before opening their nested copies.
         ;;
       "clql-$version-"*.tar.gz)
         target=$(printf '%s\n' "$artifact" |
@@ -822,6 +839,9 @@ elif [ "$target_arg" = "all" ]; then
         ;;
     esac
   done
+  if printf '%s\n' "$listed" | grep -Fxq "$project-$version-1.src.rock"; then
+    verify_lua_src_rock
+  fi
 else
   if [ "$target_arg" = "qemu" ]; then
     for target in aarch64-linux-gnu aarch64-linux-musl armhf-linux-gnu armhf-linux-musl; do

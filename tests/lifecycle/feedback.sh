@@ -530,9 +530,18 @@ NINJA
       grep -Eq 'overlaps standalone rehearsal|contains a standalone rehearsal manifest' "$work/overlap.log" ||
         fail 'missing direct release packaging rehearsal diagnostic'
       [[ ! -s "$TRACE" ]] || fail 'direct release packaging started before validating the rehearsal'
+      for packager in package_source package_lua; do
+        if LQL_DIST_DIR="$output" LQL_PACKAGE_CHECKSUM_MODE=append \
+          sh "scripts/$packager.sh" >"$work/overlap.log" 2>&1; then
+          fail "$packager appended release artifacts to a standalone rehearsal"
+        fi
+        grep -Eq 'overlaps standalone rehearsal|contains a standalone rehearsal manifest' "$work/overlap.log" ||
+          fail "missing $packager release append diagnostic"
+      done
     done
     rm build/rehearsal-output-alias
     (cd "$directory" && sha256sum -c liblql-0.4.1-CHECKSUMS) >/dev/null
+    [[ $(find "$directory" -mindepth 1 | wc -l) == 2 ]] || fail 'release append changed the standalone inventory'
   done
   source_output=build/package-source-rehearsal
   for workspace in dist/rehearsal .cache/rehearsal; do

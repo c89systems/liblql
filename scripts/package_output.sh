@@ -267,7 +267,11 @@ lql_source_package_output() {
     printf '%s\n' 'selected rehearsal: stage the matrix before appending source artifacts' >&2
     return 1
   fi
-  if [ "$checksum_mode" != append ]; then
+  if [ "$checksum_mode" = append ]; then
+    if [ "$source_scope" = release ]; then
+      lql_check_release_package_output
+    fi
+  else
     case "$release_dir" in
       "$root/build/"*) ;;
       *) printf '%s\n' 'package: standalone source packaging requires LQL_DIST_DIR under build/' >&2; return 1 ;;
