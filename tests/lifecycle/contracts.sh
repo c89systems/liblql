@@ -203,7 +203,7 @@ for path in cmake/LqlLuaSdk.cmake cmake/lua-sdk-check/CMakeLists.txt scripts/ins
   tar -czf "$source_dist/$source_name.tar.gz" -C "$work/source-extract" "$source_name"
   (cd "$source_dist" && sha256sum "$source_name.tar.gz" >"$source_name-CHECKSUMS")
   if LQL_DIST_DIR="$source_dist" LQL_PACKAGE_VERIFY_DIR="$work/source-verify" \
-    sh scripts/package_verify.sh source >"$work/source.log" 2>&1; then
+    sh scripts/package-verify.sh source >"$work/source.log" 2>&1; then
     fail "source verification accepted an archive missing $path"
   fi
   grep -Fq "missing source payload path: $path" "$work/source.log" || {

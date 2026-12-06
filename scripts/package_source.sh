@@ -74,6 +74,6 @@ printf '%s\n' "$version" >"$stage/VERSION"
   printf '%s\n' VERSION RELEASE_MANIFEST
 } | sort -u >"$stage/RELEASE_MANIFEST"
 
-lql_write_package "$archive" "$checksums" "$root_name" "$checksum_mode"
+lql_write_package "$checksums" "$checksum_mode" "${archive##*/}"
 
 printf 'package source: wrote %s\n' "$archive"

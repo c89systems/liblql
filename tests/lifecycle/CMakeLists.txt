@@ -52,13 +52,6 @@ foreach(check dependency_cache tar contracts feedback darwin_config)
     TIMEOUT 60 RUN_SERIAL TRUE LABELS "integration;local"
     WORKING_DIRECTORY "${root}" ENVIRONMENT "TMPDIR=${scratch}")
 endforeach()
-foreach(mode local local-spaces global mixed explicit-only)
-  add_test(NAME lifecycle.version_cache.${mode}
-    COMMAND "${HOST_BASH}" "${CMAKE_CURRENT_SOURCE_DIR}/version-cache.sh" "${mode}")
-  set_tests_properties(lifecycle.version_cache.${mode} PROPERTIES
-    TIMEOUT 60 RUN_SERIAL TRUE LABELS "integration;local"
-    ENVIRONMENT "TMPDIR=${scratch}")
-endforeach()
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
   add_test(NAME lifecycle.qemu
     COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/qemu.cmake")

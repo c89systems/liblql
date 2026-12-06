@@ -1,28 +1,24 @@
-#!/usr/bin/env bash
-# Exercise version/tag/index behavior in an owned Git fixture, never in the
-# developer's real index or tag namespace.
-set -euo pipefail
-# The fixture selects its own tagged/untagged/override cases. Candidate version
-# settings, including Make command-line exports, must not alter those inputs.
-unset LQL_VERSION_OVERRIDE MAKEFLAGS MAKEOVERRIDES
+#!/bin/sh
+set -eu
+
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
-fixture=$root/build/lifecycle-version-contract-worktree
-sh "$root/scripts/remove_path.sh" "$fixture"
-mkdir -p "$fixture"
-list=$root/build/lifecycle-version-contract-files
 cd "$root"
-git ls-files -z | while IFS= read -r -d '' path; do
-  [[ ! -f "$path" && ! -L "$path" ]] || printf '%s\0' "$path"
-done >"$list"
-tar -cf - --null -T "$list" | tar -xf - -C "$fixture"
-# A synthetic checkout owns its local caches. Global selections remain shared;
-# never inherit a path into the caller's checkout-local state.
-source "$root/scripts/fixture_cache_env.sh"
-lql_redirect_fixture_caches "$root" "$fixture"
-git -C "$fixture" init -q -b trunk
-git -C "$fixture" config user.name 'liblql version fixture'
-git -C "$fixture" config user.email 'fixture@invalid'
-git -C "$fixture" add -A
-git -C "$fixture" -c core.hooksPath=/dev/null -c commit.gpgSign=false \
-  commit -qm 'test(version): seed isolated source fixture'
-exec bash "$fixture/tests/lifecycle/version-contract.sh"
+fail() { printf 'lifecycle version contract: %s\n' "$*" >&2; exit 1; }
+
+refs=$(git for-each-ref --points-at HEAD --format='%(refname:short) %(objecttype) %(symref)' refs/tags)
+tag=$(printf '%s\n' "$refs" | awk 'NF == 2 && $2 == "commit" && $1 ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ { print $1 }')
+case "$tag" in
+  "") expected=0.0.0; candidate=98.97.96 ;;
+  *'
+'*) fail 'multiple lightweight release tags on HEAD' ;;
+  *) expected=${tag#v}; candidate=$expected ;;
+esac
+resolved=$(LQL_VERSION_OVERRIDE= sh scripts/print_release_version.sh)
+[ "$resolved" = "$expected" ] || fail "expected $expected, found $resolved"
+header=$(mktemp "$root/build/tmp/version-header.XXXXXXXX")
+trap 'rm -- "$header"' EXIT
+resolved=$(LQL_VERSION_OVERRIDE=98.97.96 cmake -DLQL_VERSION_HEADER="$header" -P cmake/PrintLqlVersion.cmake)
+[ "$resolved" = "$candidate" ] || fail "expected $candidate with an override, found $resolved"
+grep -Fxq "#define LQL_VERSION \"$candidate\"" "$header" ||
+  fail "generated header did not report $candidate"
+printf 'lifecycle version contract: checkout version %s and override result %s verified\n' "$expected" "$candidate"

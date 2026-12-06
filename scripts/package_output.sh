@@ -423,15 +423,16 @@ lql_reset_release_inventory() {
 }
 
 lql_write_package() (
-  archive=$1
-  checksums=$2
-  archive_name=${archive##*/}
-  lql_check_package_destinations "$archive" "$checksums" || exit 1
+  checksums=$1
+  mode=$2
+  shift 2
   pending=$(mktemp -d "$dist_dir/.package.XXXXXXXX")
   trap 'sh scripts/remove_path.sh "$pending"' EXIT
 
-  sh scripts/create_tar_gz.sh "$package_stage" "$pending/$archive_name" "$3" || exit $?
-  lql_publish_package_files "$pending" "$checksums" "$4" "$archive_name"
+  for archive do
+    sh scripts/create_tar_gz.sh "$package_stage" "$pending/$archive" "${archive%.tar.gz}" || exit $?
+  done
+  lql_publish_package_files "$pending" "$checksums" "$mode" "$@"
 )
 
 lql_publish_package_files() (

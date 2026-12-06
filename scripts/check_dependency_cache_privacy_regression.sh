@@ -44,7 +44,7 @@ if (
   LQL_DIST_DIR="$dist" \
   LQL_PACKAGE_VERIFY_DIR="$verify" \
   CPKT_DEPENDENCY_CACHE="$cache" \
-    sh scripts/package_verify.sh source >"$work/verify.log" 2>&1
+    sh scripts/package-verify.sh source >"$work/verify.log" 2>&1
 ); then
   printf '%s\n' 'dependency cache privacy: accepted a release archive containing the shared cache path' >&2
   exit 1

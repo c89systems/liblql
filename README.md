@@ -180,8 +180,8 @@ the local osxcross toolchain is ready. Linux-only release inventories require
 a successful discovery result that reports osxcross unavailable.
 `TEST_ALL_GATES` selects local checks for `make test-all`. The prerelease and
 final release graphs use the standard gate list.
-Host version/tag/source-packaging behavior runs once; five small cache-routing
-tests cover local, global, mixed, spaced, and no-HOME environments separately.
+The version gate reads the current checkout. Source reconstruction verifies the
+version and manifest carried by the shipped source archive.
 The 24 heap profiles retain both first-use and reused execution, the 100 MiB
 record, and the eight-repeat retention sentinel. They use one measured sample
 per ordinary case; the performance gate keeps five samples. Heap output includes
@@ -243,12 +243,13 @@ make package-verify
 make print-release-version
 ```
 
-`make lifecycle-version-contract` verifies that git worktree builds use only an
-exact lightweight `vX.Y.Z` tag on `HEAD`, then `LQL_VERSION_OVERRIDE` for
-untagged release-candidate builds, and otherwise `0.0.0`; `/VERSION` is used
-only by source archives outside git. `make prerelease` runs the shared release
-proof graph without cleaning first. `make release` runs the version contract
-first, then cleans generated state and runs the same proof graph.
+`make lifecycle-version-contract` checks the current checkout and generated
+version header. The version comes from an exact lightweight `vX.Y.Z` tag on
+`HEAD`, an untagged candidate's `LQL_VERSION_OVERRIDE`, or the development
+default `0.0.0`. Extracted source uses its packaged `VERSION`.
+`make prerelease` incrementally runs the shared release checks and writes to
+`build/prerelease`. `make release` verifies the signed and tagged commit,
+cleans generated state, and runs the same checks with final output in `dist/`.
 `make release-upload-list` verifies the complete inventory and its checksums in
 `dist/`, then prints the manifest path followed by the paths of its verified
 artifacts. Use that list for release uploads.
@@ -259,10 +260,10 @@ CMake/pkg-config metadata, and documentation. `clql-<version>-<target>.tar.gz`
 contains only `bin/clql` and `share/doc/clql/`; Linux CLI binaries are fully
 static (including glibc and musl targets), while Darwin keeps its normal system
 loader linkage. The CLI archive does not include liblql SDK files.
-`make package-verify` rehearses just the native SDK and CLI under
+`make package` builds and stages the native SDK and CLI together under
 `build/package-binary` with a `BINARY-SHA256` manifest. Set
 `LQL_BINARY_PACKAGE_DIR` to choose a dedicated directory under `build/`.
-Rehearsal cleanup follows that directory's binary manifest.
+`make package-verify` verifies both archives and runs installed consumers.
 `make package-source` and `make release-lua-artifacts` stage standalone artifacts
 under `build/package-source-rehearsal` and `build/package-lua-rehearsal`.
 `make release-upload-list` requires the complete release inventory in `dist/`.

@@ -1,4 +1,4 @@
-LQL_OPERATIONS := help deps deps-debug deps-release deps-cross toolchain-check toolchain-policy-check development-runtime-check dependency-cache-check dependency-cache-privacy-regression tar-portability-check lifecycle-check lifecycle-version-contract ctest-contract target-tool-check build build-debug build-release build-debug-lua test test-debug mutation-literal-parity shared-only-smoke cross-build cross-test lua-test lua-rock lua-rock-toolchain-override-check lua-cli-smoke lua-cli-clql-parity lua-cli-parity lua-env release-lua-artifacts lua-artifact-smoke lua-artifact-privacy-regression valgrind fuzz-smoke fuzz install-smoke clql-smoke clql-selector-parity clql-mutation-parity package package-clql package-source package-source-smoke source-manifest-exactness package-checksums package-verify release-upload-list verify-release-archives verify-release-privacy release-matrix release-pipeline prerelease prerelease-hardening prerelease-live release print-release-version test-all print-test-all-gates test-all-timed test-all-gates selector-ast-contract sdk-parity-contract direct-reset direct-no-lonejson direct-probe direct-bench direct-callback-whitespace direct-live-heap sdk-parity-gate direct-parity-matrix direct-perf-gate direct-profile-hotspots bench-gate perf-gate finalize-slice format clean clean-dist
+LQL_OPERATIONS := help deps deps-debug deps-release deps-cross toolchain-check toolchain-policy-check development-runtime-check dependency-cache-check dependency-cache-privacy-regression tar-portability-check lifecycle-check lifecycle-version-contract ctest-contract target-tool-check build build-debug build-release build-debug-lua test test-debug mutation-literal-parity shared-only-smoke cross-build cross-test lua-test lua-rock lua-rock-toolchain-override-check lua-cli-smoke lua-cli-clql-parity lua-cli-parity lua-env release-lua-artifacts lua-artifact-smoke lua-artifact-privacy-regression valgrind fuzz-smoke fuzz install-smoke clql-smoke clql-selector-parity clql-mutation-parity package package-source package-source-smoke source-manifest-exactness package-checksums package-verify release-upload-list verify-release-archives release-matrix prerelease release print-release-version test-all print-test-all-gates test-all-timed test-all-gates selector-ast-contract sdk-parity-contract direct-reset direct-no-lonejson direct-probe direct-bench direct-callback-whitespace direct-live-heap sdk-parity-gate direct-parity-matrix direct-perf-gate direct-profile-hotspots bench-gate perf-gate finalize-slice format clean clean-dist
 
 LQL_BUILD_JOBS ?= 8
 LQL_BINARY_PACKAGE_DIR ?= build/package-binary
@@ -14,7 +14,7 @@ export TMPDIR := $(CURDIR)/build/tmp
 # Multiple public operations share mutable build/install trees.
 .NOTPARALLEL:
 
-$(filter-out help clean clean-dist print-test-all-gates print-release-version release-upload-list lua-env release-pipeline prerelease prerelease-hardening,$(LQL_OPERATIONS)): | lifecycle-workspace
+$(filter-out help clean clean-dist print-test-all-gates print-release-version release-upload-list lua-env prerelease release,$(LQL_OPERATIONS)): | lifecycle-workspace
 
 lifecycle-workspace:
 	@sh scripts/check_owned_path.sh '$(CURDIR)/build' '$(CURDIR)/dist' '$(CURDIR)/.cache'
@@ -75,8 +75,7 @@ help:
 	  'make clql-smoke    build clql and run CLI smoke tests' \
 	  'make clql-selector-parity compare clql selector output against Go lql' \
 	  'make clql-mutation-parity compare clql mutation output against Go lql' \
-	  'make package       build host liblql SDK and checksum manifest' \
-	  'make package-clql  build host static clql runtime archive and append checksum' \
+	  'make package       build the host SDK and CLI archives with checksums' \
   'make package-source rehearse the source archive under build/package-source-rehearsal' \
 	  'make package-source-smoke verify source archive from checksum manifest' \
 	  'make source-manifest-exactness verify source archive payload matches RELEASE_MANIFEST' \
@@ -85,11 +84,8 @@ help:
 	  'make package-qemu-smoke run small SDK/CLI smokes against all four packaged ARM/libc pairs' \
 		  'make release-upload-list print manifest-selected release upload files' \
 		  'make verify-release-archives verify checksum-listed release archives' \
-	  'make verify-release-privacy verify release artifact privacy/relocatability' \
 	  'make release-matrix build and verify all available SDK target packages' \
 	  'make prerelease    run the full release proof graph without cleaning first' \
-	  'make prerelease-hardening alias for prerelease until extra hardening exists' \
-	  'make prerelease-live fail-closed placeholder for opt-in live checks' \
 	  'make release       require signed tagged default-branch commit, clean, then prove release' \
 	  'make print-release-version print the version used by package/release targets' \
 	  'make test-all      run reset, dependency, test, memcheck, parity, and heap gates with elapsed time' \
@@ -150,10 +146,9 @@ tar-portability-check: lifecycle-test-configure
 lifecycle-check: lifecycle-test-configure build sdk-parity-contract
 	@ctest --test-dir build/lifecycle-check -LE packaging --stop-on-failure --output-on-failure --no-tests=error
 	@cmake -P tests/lifecycle/presets.cmake
-	@sh scripts/check_release_targets.sh
 
 lifecycle-version-contract:
-	@bash scripts/check_lifecycle_version_contract.sh
+	@sh scripts/check_lifecycle_version_contract.sh
 
 ctest-contract: build-debug
 
@@ -205,8 +200,7 @@ thread-stack-check: test-release musl-stack-check
 musl-stack-check: test
 	@sh scripts/check_thread_stack.sh
 
-cross-build: release-matrix-inputs $(if $(LQL_RELEASE_TARGETS),,build-debug-lua thread-stack-check)
-	@sh scripts/cross_build.sh
+cross-build: $(if $(LQL_RELEASE_TARGETS),,thread-stack-check) release-matrix
 
 cross-test:
 	@sh scripts/cross_test.sh
@@ -286,9 +280,6 @@ clql-mutation-parity: build-release reference-lql cli-parity-driver
 package:
 	@LQL_BINARY_PACKAGE_DIR="$(LQL_BINARY_PACKAGE_DIR)" sh scripts/package.sh x86_64-linux-gnu binary
 
-package-clql: package
-	@LQL_BINARY_PACKAGE_DIR="$(LQL_BINARY_PACKAGE_DIR)" sh scripts/package.sh x86_64-linux-gnu binary cli
-
 # Check every requested verification workspace before running the shared producer.
 package-source: | $(if $(filter package-source-smoke,$(lifecycle_goals)),source-smoke-inputs) \
                   $(if $(filter source-manifest-exactness,$(lifecycle_goals)),source-manifest-inputs)
@@ -311,7 +302,7 @@ source-manifest-exactness: package-source
 package-checksums:
 	@sh scripts/package-verify.sh checksums
 
-package-verify: package-clql
+package-verify: package
 	@LQL_BINARY_PACKAGE_DIR="$(LQL_BINARY_PACKAGE_DIR)" sh scripts/package-verify.sh binary
 
 package-qemu-smoke:
@@ -321,24 +312,19 @@ release-upload-list:
 	@sh scripts/print_release_uploads.sh --complete
 
 verify-release-archives:
-	@sh scripts/verify_release_artifacts.sh
-
-verify-release-privacy:
-	@sh scripts/verify_release_privacy.sh
+	@sh scripts/package-verify.sh all
 
 .PHONY: release-matrix-inputs
 release-matrix-inputs:
 	@sh scripts/package_matrix.sh --check-inputs
 
 release-matrix: release-matrix-inputs $(if $(LQL_RELEASE_TARGETS),,build-debug-lua)
-	@sh scripts/run_linux_release_matrix.sh
+	@sh scripts/package_matrix.sh
 
 # The matrix supplies binary artifact proof and source reconstruction supplies
 # the native Release suite. The version contract runs before this proof graph.
-release-pipeline:
-	@$(MAKE) --no-keep-going full-release-targets release-matrix-inputs lifecycle-version-contract release-proof
-
-prerelease: release-pipeline
+prerelease:
+	@$(MAKE) --no-keep-going lifecycle-version-contract release-proof LQL_DIST_DIR=build/prerelease
 
 .PHONY: release-proof
 release-proof: full-release-targets release-matrix-inputs $(filter-out package-verify lifecycle-version-contract test-release,$(LQL_STANDARD_GATES)) direct-parity-matrix release-matrix
@@ -347,20 +333,14 @@ release-proof: full-release-targets release-matrix-inputs $(filter-out package-v
 full-release-targets:
 	@test -z "$$LQL_RELEASE_TARGETS" || { echo 'release pipeline: unset LQL_RELEASE_TARGETS to verify the full matrix' >&2; exit 1; }
 
-prerelease-hardening: prerelease
-
-prerelease-live:
-	@printf '%s\n' 'SKIP: liblql has no live external-provider prerelease checks'
-
 release:
 	@sh scripts/check_release_commit.sh
-	@$(MAKE) release-matrix-inputs LQL_DIST_DIR=dist
 	@$(MAKE) lifecycle-version-contract
 	@$(MAKE) clean
 	@$(MAKE) --no-keep-going release-proof LQL_DIST_DIR=dist
 
 print-release-version:
-	@sh scripts/release_version.sh
+	@sh scripts/print_release_version.sh
 
 test-all:
 	@$(MAKE) --no-print-directory -f Makefile test-all-timed

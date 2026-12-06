@@ -13,6 +13,12 @@ esac
 scope=release
 if [ -n "${LQL_RELEASE_TARGETS:-}" ]; then
   scope=selected
+  if [ -z "${LQL_DIST_DIR:-}" ]; then
+    printf 'package matrix: selected targets need a dedicated LQL_DIST_DIR under build/\n' >&2
+    exit 1
+  fi
+else
+  LQL_DIST_DIR=${LQL_DIST_DIR:-build/prerelease}
 fi
 lql_package_output "$scope" writable
 lql_check_release_package_output
@@ -77,7 +83,7 @@ export LQL_VERSION_OVERRIDE="$version"
 mode=reset
 for target do
   printf 'package matrix: building %s\n' "$target"
-  LQL_PACKAGE_CHECKSUM_MODE=$mode sh scripts/package.sh "$target" "$scope" sdk-and-cli
+  LQL_PACKAGE_CHECKSUM_MODE=$mode sh scripts/package.sh "$target" "$scope"
   mode=append
 done
 

@@ -99,7 +99,7 @@ cmake --preset "$preset" \
   -DCMAKE_INSTALL_DATADIR:PATH="$fixture/build/elsewhere" >"$work/configure.log" 2>&1
 : >"$PACKAGE_TRACE"
 CMAKE_INSTALL_MODE=ABS_SYMLINK DESTDIR="$work/elsewhere" \
-  sh scripts/package.sh arm64-apple-darwin release sdk-and-cli \
+  sh scripts/package.sh arm64-apple-darwin release \
   >"$work/package.log" 2>&1 || {
   cat "$work/package.log"; fail 'SDK and CLI packaging failed';
 }
@@ -132,7 +132,7 @@ grep -Fq 'expected native target' "$work/foreign.log" || fail 'missing target di
 mkdir -p build/package-binary/stage
 blocked_stage=build/package-binary/stage/clql-0.0.0-x86_64-linux-gnu
 printf 'preserve this file\n' >"$blocked_stage"
-sh scripts/package.sh x86_64-linux-gnu binary sdk-and-cli >"$work/alias.log" 2>&1 || {
+sh scripts/package.sh x86_64-linux-gnu binary >"$work/alias.log" 2>&1 || {
   cat "$work/alias.log"; fail 'binary packaging failed from checkout alias';
 }
 cmp -s "$PACKAGE_TRACE" <(printf 'build\nSDK\nCLI\n') ||
@@ -141,7 +141,7 @@ grep -Fxq 'preserve this file' "$blocked_stage" || fail 'binary packaging replac
 [[ -z $(find build/package-binary/stage -mindepth 1 -type d -print) ]] || fail 'binary packaging left staging scratch'
 before=$(sha256sum build/package-binary/liblql-* build/package-binary/clql-*)
 : >"$PACKAGE_TRACE"
-if FIXTURE_WRONG_HEADER=0.4.1 sh scripts/package.sh x86_64-linux-gnu binary sdk-and-cli \
+if FIXTURE_WRONG_HEADER=0.4.1 sh scripts/package.sh x86_64-linux-gnu binary \
   >"$work/mismatch.log" 2>&1; then
   fail 'binary packaging accepted a mismatched generated version'
 fi
