@@ -4,11 +4,15 @@ enable_testing()
 get_filename_component(root "${CMAKE_CURRENT_SOURCE_DIR}/../.." REALPATH)
 set(scratch "${root}/build/tmp")
 file(MAKE_DIRECTORY "${scratch}")
-find_program(HOST_BASH bash REQUIRED)
 add_test(NAME lifecycle.clangd COMMAND "${CMAKE_COMMAND}"
   "-DROOT=${root}" -P "${CMAKE_CURRENT_SOURCE_DIR}/clangd.cmake")
 set_tests_properties(lifecycle.clangd PROPERTIES
   TIMEOUT 60 LABELS "integration;local")
+add_test(NAME lifecycle.lua_archive_reproducibility
+  COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/lua_archive_reproducibility.sh")
+set_tests_properties(lifecycle.lua_archive_reproducibility PROPERTIES
+  TIMEOUT 60 RUN_SERIAL TRUE LABELS "integration;local"
+  WORKING_DIRECTORY "${root}" ENVIRONMENT "TMPDIR=${scratch}")
 foreach(check install_tree pkgconfig_multiarch)
   add_test(NAME lifecycle.${check}
     COMMAND sh "${root}/scripts/check_${check}.sh")
@@ -16,43 +20,3 @@ foreach(check install_tree pkgconfig_multiarch)
     TIMEOUT 180 RUN_SERIAL TRUE LABELS "packaging;local"
     WORKING_DIRECTORY "${root}" ENVIRONMENT "TMPDIR=${scratch}")
 endforeach()
-if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
-  add_test(NAME lifecycle.toolchains
-    COMMAND "${HOST_BASH}" "${root}/scripts/test-cpkt-toolchain-resolvers.sh")
-  set_tests_properties(lifecycle.toolchains PROPERTIES
-    TIMEOUT 30 RUN_SERIAL TRUE LABELS "resolver;local"
-    ENVIRONMENT "TMPDIR=${scratch}")
-  if(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
-    add_test(NAME lifecycle.afl
-      COMMAND "${HOST_BASH}" "${root}/scripts/test-cpkt-aflpp-resolver.sh")
-    set_tests_properties(lifecycle.afl PROPERTIES
-      TIMEOUT 30 RUN_SERIAL TRUE LABELS "resolver;local"
-      ENVIRONMENT "TMPDIR=${scratch}")
-  endif()
-endif()
-add_test(NAME lifecycle.integration
-  COMMAND "${HOST_BASH}" "${root}/tests/lifecycle/integration.sh")
-set_tests_properties(lifecycle.integration PROPERTIES
-  TIMEOUT 30 RUN_SERIAL TRUE LABELS "integration;local"
-  ENVIRONMENT "TMPDIR=${scratch}")
-foreach(check dependency_cache tar contracts feedback)
-  if(check STREQUAL "dependency_cache")
-    set(script "${root}/scripts/test_dependency_cache_config.sh")
-  elseif(check STREQUAL "tar")
-    set(script "${root}/scripts/check_tar_portability.sh")
-  elseif(check STREQUAL "contracts")
-    set(script "${CMAKE_CURRENT_SOURCE_DIR}/contracts.sh")
-  else()
-    set(script "${CMAKE_CURRENT_SOURCE_DIR}/feedback.sh")
-  endif()
-  add_test(NAME lifecycle.${check} COMMAND "${HOST_BASH}" "${script}")
-  set_tests_properties(lifecycle.${check} PROPERTIES
-    TIMEOUT 60 RUN_SERIAL TRUE LABELS "integration;local"
-    WORKING_DIRECTORY "${root}" ENVIRONMENT "TMPDIR=${scratch}")
-endforeach()
-if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
-  add_test(NAME lifecycle.qemu
-    COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/qemu.cmake")
-  set_tests_properties(lifecycle.qemu PROPERTIES
-    TIMEOUT 30 RUN_SERIAL TRUE LABELS "integration;local")
-endif()

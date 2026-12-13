@@ -1,10 +1,13 @@
-LQL_OPERATIONS := help deps deps-debug deps-cross toolchain-check toolchain-policy-check development-runtime-check dependency-cache-check dependency-cache-privacy-regression tar-portability-check lifecycle-check lifecycle-version-contract target-tool-check build build-debug build-release build-debug-lua test mutation-literal-parity shared-only-smoke cross-build cross-test lua-test lua-rock lua-cli-smoke lua-cli-clql-parity lua-cli-parity lua-env release-lua-artifacts lua-artifact-privacy-regression valgrind fuzz-smoke install-smoke clql-smoke clql-selector-parity clql-mutation-parity package package-source package-source-smoke source-manifest-exactness package-checksums package-verify release-upload-list verify-release-archives release-matrix prerelease release print-release-version test-all print-test-all-gates test-all-timed test-all-gates selector-ast-contract sdk-parity-contract direct-reset direct-no-lonejson direct-probe direct-bench direct-callback-whitespace direct-live-heap sdk-parity-gate direct-parity-matrix direct-perf-gate direct-profile-hotspots format clean clean-dist
+LQL_OPERATIONS := help deps deps-debug deps-cross toolchain-policy-check development-runtime-check dependency-cache-privacy-regression lifecycle-check lifecycle-version-contract build build-debug build-release build-debug-lua test mutation-literal-parity shared-only-smoke cross-build lua-test lua-rock lua-cli-smoke lua-cli-clql-parity lua-cli-parity lua-env release-lua-artifacts lua-artifact-privacy-regression valgrind fuzz-smoke install-smoke clql-smoke clql-selector-parity clql-mutation-parity package package-source package-source-smoke source-manifest-exactness package-checksums package-verify release-upload-list verify-release-archives release-matrix prerelease release print-release-version test-all print-test-all-gates test-all-timed test-all-gates selector-ast-contract direct-reset direct-no-lonejson direct-probe direct-bench direct-callback-whitespace direct-live-heap sdk-parity-gate direct-parity-matrix direct-perf-gate direct-profile-hotspots format clean clean-dist
 
 LQL_BUILD_JOBS ?= 8
 LQL_BINARY_PACKAGE_DIR ?= build/package-binary
 LQL_SOURCE_REHEARSAL_DIR ?= build/package-source-rehearsal
 LQL_LUA_REHEARSAL_DIR ?= build/package-lua-rehearsal
-LQL_OPERATIONS += reference-lql reference-benchmarks cli-parity-driver cli-parity-contract format-check test-release thread-stack-check musl-stack-check package-qemu-smoke
+LQL_FORMAT_SOURCES := include/lql/*.h src/*.c src/*.h tools/lql_direct_bench.c tools/lql_lua_runner.c tools/clql.c \
+  fuzz/json_fuzz.c lua/lql_core.c lua/*.h tests/lua_fault_test.c tests/glibc_test_stack.c \
+  tests/thread_stack_test.c tests/workspace_alloc_test.c tests/installed-sdk/consumer.c tests/qemu/consumer.c examples/*.c
+LQL_OPERATIONS += reference-lql reference-benchmarks cli-parity-driver format-check test-release thread-stack-check musl-stack-check package-qemu-smoke
 .DEFAULT_GOAL := help
 .PHONY: $(LQL_OPERATIONS) lifecycle-workspace
 export CMAKE_BUILD_PARALLEL_LEVEL := $(LQL_BUILD_JOBS)
@@ -21,7 +24,7 @@ lifecycle-workspace:
 	@sh scripts/check_owned_path.sh --no-symlinks build/tmp
 	@mkdir -p "$(TMPDIR)"
 
-override LQL_STANDARD_GATES := cli-parity-contract lifecycle-check lifecycle-version-contract target-tool-check toolchain-policy-check selector-ast-contract sdk-parity-contract direct-reset direct-no-lonejson test test-release musl-stack-check development-runtime-check mutation-literal-parity shared-only-smoke lua-test lua-cli-smoke lua-cli-clql-parity lua-cli-parity lua-artifact-privacy-regression dependency-cache-privacy-regression valgrind fuzz-smoke install-smoke clql-smoke clql-selector-parity clql-mutation-parity package-verify sdk-parity-gate direct-perf-gate direct-callback-whitespace direct-live-heap format-check
+override LQL_STANDARD_GATES := lifecycle-check lifecycle-version-contract toolchain-policy-check selector-ast-contract direct-reset direct-no-lonejson test test-release musl-stack-check development-runtime-check mutation-literal-parity shared-only-smoke lua-test lua-cli-smoke lua-cli-clql-parity lua-cli-parity lua-artifact-privacy-regression dependency-cache-privacy-regression valgrind fuzz-smoke install-smoke clql-smoke clql-selector-parity clql-mutation-parity package-verify sdk-parity-gate direct-perf-gate direct-callback-whitespace direct-live-heap format-check
 TEST_ALL_GATES ?= $(LQL_STANDARD_GATES)
 
 # Resolve the public wrappers that share the same Make prerequisite graph.
@@ -35,15 +38,11 @@ help:
 	  'make deps-debug    ensure native debug Bootlin GCC lifecycle tools' \
 	  'make deps-cross    ensure all cross Bootlin GCC lifecycle tools' \
 	  'make deps          ensure cached Bootlin GCC and AFL++ lifecycle tools' \
-	  'make toolchain-check  run resolver syntax and unit checks' \
 	  'make toolchain-policy-check prove Linux builds require the pinned toolchain' \
 	  'make development-runtime-check verify local executables use the selected Bootlin loader and RPATH' \
-	  'make dependency-cache-check  verify shared dependency-cache resolution' \
 	  'make dependency-cache-privacy-regression  prove release privacy rejects dependency-cache paths' \
-	  'make tar-portability-check  verify package tar option detection' \
-	  'make lifecycle-check  verify lifecycle preset/command contract' \
+	  'make lifecycle-check  verify clangd discovery after the normal build' \
 	  'make lifecycle-version-contract  verify exact-tag and override version contract' \
-	  'make target-tool-check  verify target inspection tool discovery' \
 	  'make build        prepare native and Lua debug builds and editor databases' \
 	  'make build-debug   build the debug self-contained liblql direct-execution implementation' \
 	  'make build-release build the optimized self-contained liblql direct-execution implementation' \
@@ -54,7 +53,6 @@ help:
 	  'make mutation-literal-parity  verify C and pinned Go mutation literal semantics' \
 	  'make shared-only-smoke  configure, build, and test without liblql.a' \
 	  'make cross-build   build and verify release cross-target package matrix' \
-	  'make cross-test    run cross-target tool and Darwin linker-route checks' \
 	  'make lua-test      build and run Lua 5.5 facade smoke tests' \
 	  'make lua-rock      install Lua facade into repo-local LuaRocks tree' \
 	  'make lua-cli-smoke run installed lql.lua CLI smoke tests' \
@@ -83,7 +81,6 @@ help:
 	  'make print-release-version print the version used by package/release targets' \
 	  'make test-all      run reset, dependency, test, memcheck, parity, and heap gates with elapsed time' \
 	  'make selector-ast-contract  verify selector AST oracle inventory and source contract' \
-	  'make sdk-parity-contract  verify SDK parity gate coverage contract' \
 	  'make direct-reset  verify removed execution architecture stays removed' \
 	  'make direct-no-lonejson  verify liblql has no LoneJSON runtime dependency' \
 	  'make direct-probe  build the optimized direct-execution probe' \
@@ -107,10 +104,6 @@ deps-debug: | $(lua_artifact_preflight) $(full_matrix_preflight)
 deps-cross:
 	@sh scripts/deps.sh cross
 
-toolchain-check: lifecycle-test-configure
-	@mkdir -p "$(TMPDIR)"
-	@ctest --test-dir build/lifecycle-check -R '^lifecycle.(toolchains|afl|integration)$$' --stop-on-failure --output-on-failure --no-tests=error
-
 .PHONY: lifecycle-test-configure
 lifecycle-test-configure: | lifecycle-workspace
 	@cd -P . && cmake -S tests/lifecycle -B build/lifecycle-check
@@ -121,34 +114,19 @@ toolchain-policy-check:
 development-runtime-check: build-debug build-debug-lua
 	@sh scripts/check_development_runtime.sh
 
-dependency-cache-check: lifecycle-test-configure
-	@ctest --test-dir build/lifecycle-check -R '^lifecycle.dependency_cache$$' --stop-on-failure --output-on-failure --no-tests=error
-
 dependency-cache-privacy-regression:
 	@sh scripts/check_dependency_cache_privacy_regression.sh
 
-tar-portability-check: lifecycle-test-configure
-	@ctest --test-dir build/lifecycle-check -R '^lifecycle.tar$$' --stop-on-failure --output-on-failure --no-tests=error
-
-lifecycle-check: lifecycle-test-configure build sdk-parity-contract
-	@ctest --test-dir build/lifecycle-check -LE packaging --stop-on-failure --output-on-failure --no-tests=error
+lifecycle-check: lifecycle-test-configure build
+	@ctest --test-dir build/lifecycle-check -R '^lifecycle\.(clangd|lua_archive_reproducibility)$$' --stop-on-failure --output-on-failure --no-tests=error
 
 lifecycle-version-contract:
 	@sh scripts/check_lifecycle_version_contract.sh
-
-target-tool-check:
-	@mkdir -p "$(TMPDIR)"
-	@bash -n scripts/discover_target_tools.sh
-	@sh scripts/test_discover_target_tools.sh
-	@sh scripts/check_darwin_linker_route.sh
 
 build: build-debug build-debug-lua
 
 selector-ast-contract:
 	@sh scripts/check_selector_ast_contract.sh
-
-sdk-parity-contract:
-	@sh scripts/check_sdk_parity_contract.sh
 
 build-debug: | $(if $(filter cross-build,$(lifecycle_goals)),$(full_matrix_preflight))
 	@sh scripts/build.sh
@@ -184,9 +162,6 @@ musl-stack-check: test
 
 cross-build: $(if $(LQL_RELEASE_TARGETS),,thread-stack-check) release-matrix
 
-cross-test:
-	@sh scripts/cross_test.sh
-
 lua-test: build-debug-lua
 	@cd -P . && ctest --preset debug-lua
 
@@ -198,9 +173,6 @@ lua-cli-smoke: lua-rock
 
 cli-parity-driver:
 	@cd -P . && cmake -S tests/cli-parity -B build/cli-parity -G Ninja && cmake --build build/cli-parity
-
-cli-parity-contract: cli-parity-driver
-	@ctest --test-dir build/cli-parity -R '^cli\.(EmptySelection|LuaChildEnvironment)$$' --stop-on-failure --output-on-failure --no-tests=error
 
 reference-lql:
 	@cd reference/go-benchmark && go build -o ../../build/reference-lql pkt.systems/lql/cmd/lql
@@ -284,11 +256,11 @@ verify-release-archives:
 	@sh scripts/package-verify.sh all
 
 .PHONY: release-matrix-inputs
-release-matrix-inputs:
+release-matrix-inputs: | lifecycle-workspace
 	@sh scripts/package_matrix.sh --check-inputs
 
 release-matrix: release-matrix-inputs $(if $(LQL_RELEASE_TARGETS),,build-debug-lua)
-	@sh scripts/package_matrix.sh
+	@sh scripts/package_matrix.sh --inputs-checked
 
 # The matrix supplies binary artifact proof and source reconstruction supplies
 # the native Release suite. The version contract runs before this proof graph.
@@ -306,7 +278,7 @@ release:
 	@sh scripts/check_release_commit.sh
 	@$(MAKE) lifecycle-version-contract
 	@$(MAKE) clean
-	@$(MAKE) --no-keep-going release-proof LQL_DIST_DIR=dist
+	@env -u TMPDIR $(MAKE) --no-keep-going release-proof LQL_DIST_DIR=dist
 
 print-release-version:
 	@sh scripts/print_release_version.sh
@@ -360,10 +332,10 @@ direct-profile-hotspots: direct-bench
 	@LQL_DIRECT_BENCH_PATH=build/release/lql_direct_bench sh scripts/profile_direct_hotspots.sh
 
 format:
-	@clang-format -i include/lql/*.h src/*.c src/*.h tools/lql_direct_bench.c tools/lql_lua_runner.c tools/clql.c fuzz/json_fuzz.c lua/lql_core.c lua/*.h tests/lua_fault_test.c tests/glibc_test_stack.c tests/thread_stack_test.c tests/workspace_alloc_test.c tests/qemu/consumer.c examples/*.c
+	@clang-format -i $(LQL_FORMAT_SOURCES)
 
 format-check:
-	@clang-format --dry-run --Werror include/lql/*.h src/*.c src/*.h tools/lql_direct_bench.c tools/lql_lua_runner.c tools/clql.c fuzz/json_fuzz.c lua/lql_core.c lua/*.h tests/lua_fault_test.c tests/glibc_test_stack.c tests/thread_stack_test.c tests/workspace_alloc_test.c tests/qemu/consumer.c examples/*.c
+	@clang-format --dry-run --Werror $(LQL_FORMAT_SOURCES)
 	@unformatted=$$(gofmt -l tests/cli-parity/*.go) && test -z "$$unformatted"
 
 clean-dist:

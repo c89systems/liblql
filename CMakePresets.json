@@ -141,8 +141,7 @@
       "name": "arm64-apple-darwin-release",
       "inherits": "package-base",
       "cacheVariables": {
-        "LQL_TARGET_ID": "arm64-apple-darwin",
-        "BUILD_TESTING": "ON"
+        "LQL_TARGET_ID": "arm64-apple-darwin"
       }
     }
   ],

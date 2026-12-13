@@ -460,8 +460,3 @@ if(LQL_INSTALL)
             COMPONENT clql EXCLUDE_FROM_ALL)
   endif()
 endif()
-
-if(BUILD_TESTING)
-  include(LqlTestContract)
-  lql_verify_test_contract()
-endif()

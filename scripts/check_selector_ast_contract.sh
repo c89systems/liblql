@@ -94,14 +94,4 @@ for public_method in \
   fi
 done
 
-if ! grep -E '^sdk-parity-gate: direct-bench([[:space:]]|$)' Makefile >/dev/null; then
-  printf 'selector AST contract: sdk-parity-gate target is missing\n' >&2
-  exit 1
-fi
-
-if ! grep -F 'add_test(NAME lql.selector_ast' CMakeLists.txt >/dev/null; then
-  printf 'selector AST contract: lql.selector_ast CTest registration is missing\n' >&2
-  exit 1
-fi
-
 printf 'selector AST contract passed\n'

@@ -4,10 +4,10 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 
-case "${1:-}" in
-  '') check_only=0 ;;
-  --check-inputs) check_only=1 ;;
-  *) printf 'package matrix: unknown option: %s\n' "$1" >&2; exit 1 ;;
+operation=${1:-}
+case "$operation" in
+  ''|--check-inputs|--inputs-checked) ;;
+  *) printf 'package matrix: unknown option: %s\n' "$operation" >&2; exit 1 ;;
 esac
 . scripts/package_output.sh
 scope=release
@@ -76,8 +76,15 @@ else
 fi
 for target do
   lql_check_package_scratch "build/$target-release"
+  # Make's release-matrix-inputs prerequisite already ran the smoke check.
+  if [ "$target" = "$darwin" ] && [ "$operation" != --inputs-checked ]; then
+    scratch=$root/build/tmp
+    sh scripts/check_owned_path.sh --no-symlinks "$scratch"
+    mkdir -p "$scratch"
+    scripts/cpkt-toolchains.sh smoke "$darwin" "$scratch"
+  fi
 done
-[ "$check_only" != 1 ] || exit 0
+[ "$operation" != --check-inputs ] || exit 0
 
 export LQL_VERSION_OVERRIDE="$version"
 mode=reset

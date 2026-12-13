@@ -127,11 +127,10 @@ The same native Bootlin compiler builds the C library and the LuaRocks module.
 
 The lifecycle comes from [c89systems/cpkt](https://github.com/c89systems/cpkt),
 but liblql does not depend on the cpkt SDK. The helper collection in `scripts/`
-is vendored from its `pkt-systems-cmake-lifecycle` skill at commit
-`5afb8f58c66201aaf12e7863fbbbf84ab5e8e6b6`: `require-host-bash.sh`,
-`cpkt-archive-cache.sh`, `cpkt-toolchains.sh`, `cpkt-aflpp.sh`,
-`cpkt-afl-runtime.sh` and their two resolver tests. Keep that collection together
-when updating it. Host Bash 4.4 or newer is required.
+contains exact copies of the installed `pkt-systems-cmake-lifecycle` helpers.
+The collection includes `require-host-bash.sh`, `cpkt-archive-cache.sh`,
+`cpkt-toolchains.sh`, `cpkt-aflpp.sh`, and `cpkt-afl-runtime.sh`.
+Keep that collection together when updating it. Host Bash 4.4 or newer is required.
 The copied helpers retain their upstream MIT notice in `scripts/LICENSE.cpkt`.
 
 Toolchains use `${CPKT_TOOLCHAIN_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/cpkt/toolchains}`;
@@ -140,16 +139,21 @@ Build entrypoints prepare the required tools before configuring. Direct CMake
 configuration only discovers prepared tools; use `make deps-debug` first for
 native builds, `make deps-cross` for Linux cross builds, or
 `bash scripts/cpkt-toolchains.sh ensure arm64-apple-darwin` for prepared osxcross.
+Darwin cross builds use the validated macOS SDK and linker reported by that resolver.
+The resolver checks that the selected osxcross compiler accepts the SDK before
+reporting the toolchain ready. To select an SDK explicitly, set
+`OSXCROSS_SDKROOT` to its absolute, versioned path.
 `make clean` removes `build/`, `dist/` and local `.cache/`, including read-only
 Go module directories within them. Global caches stay outside that cleanup.
 Builds default to eight jobs (`LQL_BUILD_JOBS`); tests and public Make operations
 run serially. Run `make build` to prepare both compilation databases and their
 real generated/dependency headers; `.clangd` selects the matching database for
-each surface. `make lifecycle-check` verifies this discovery with clangd on PATH.
+each surface. `make lifecycle-check` verifies clangd discovery and compares the
+Lua release artifacts byte for byte under umasks `022` and `077`.
 `make test-all` uses Make's prerequisite graph so each shared build/install
 prerequisite runs once. CLI parity runs through CTest with a compiled Go test
 binary; its 89 selector and 361 mutation cases are checked-in fixtures under
-`tests/cli-parity/`. Python is used only by the local dependency HTTP fixture.
+`tests/cli-parity/`.
 Required checks fail on missing inputs, and CTest selections reject empty suites.
 `make format-check` verifies formatting without editing sources.
 
@@ -170,10 +174,12 @@ dedicated `LQL_DIST_DIR` under `build/`. Its `SELECTED-SHA256` manifest records
 ownership for subsequent refreshes. Run `make build-debug-lua` with the same
 candidate version before a selected rehearsal to prepare its Lua verifier.
 Prepare each selected toolchain with `scripts/cpkt-toolchains.sh ensure <target>`.
-The rehearsal checks toolchain readiness before packaging.
+Preflight checks toolchain readiness and compiles, links, and inspects a Mach-O
+smoke executable when Darwin is selected. This runs before packaging starts.
 The release matrix and upload list require both Darwin archives when
 the local osxcross toolchain is ready. Linux-only release inventories require
-a successful discovery result that reports osxcross unavailable.
+`OSXCROSS_SDKROOT` to be unset and discovery to report osxcross unavailable
+without an error. An unusable explicit SDK selection stops release preflight.
 `TEST_ALL_GATES` selects local checks for `make test-all`. The prerelease and
 final release graphs use the standard gate list.
 The version gate reads the current checkout. Source reconstruction verifies the
@@ -183,14 +189,17 @@ record, and the eight-repeat retention sentinel. They use one measured sample
 per ordinary case; the performance gate keeps five samples. Heap output includes
 per-case elapsed time; CTest and parity gates report their own durations.
 Use `time make prerelease` for the complete wall time. Cross packages receive
-architecture, exports, runtime-metadata, and archive checks. Archive verification
-also runs a small QEMU suite for aarch64/armhf with glibc/musl: extracted shared
-and static SDK consumers plus CLI selection, projection, mutation, version, and
-invalid-input checks. Consumers exercise default worker stacks and 64 KiB stacks
-where permitted (otherwise the platform's reported minimum). Full semantic,
+architecture, exports, runtime metadata, and archive checks. CMake and pkg-config
+consumers link against each extracted SDK, in shared and static modes. The
+x86_64 glibc and musl consumers run locally with `LD_LIBRARY_PATH` and
+`LD_PRELOAD` cleared. Darwin proof uses osxcross links
+and Mach-O inspection. The QEMU suite runs the aarch64 and armhf glibc and musl
+consumers and checks CLI selection, projection, mutation, version, and invalid
+input. The ARM SDK consumers exercise
+default worker stacks and 64 KiB stacks where permitted. Full semantic,
 performance, and memory-checking suites stay native.
 
-`make package-qemu-smoke` reruns those 12 ARM artifact smoke tests against
+`make package-qemu-smoke` reruns those 20 ARM artifact smoke tests against
 the checksum-listed archives in `dist/`. For a rehearsal, run
 `make release-matrix` then `LQL_DIST_DIR=build/prerelease make package-qemu-smoke`.
 Workstation prerequisites are

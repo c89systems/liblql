@@ -193,7 +193,7 @@ verify_source_privacy() {
   fi
 }
 
-verify_linux_runtime_paths() {
+verify_linux_runtime_paths() (
   target=$1
   prefix=$2
   tools=$work/tools-$target.env
@@ -203,21 +203,26 @@ verify_linux_runtime_paths() {
     printf 'package verify: missing readelf for %s\n' "$target" >&2
     exit 1
   fi
-  for elf in "$prefix/lib/liblql.so.0"; do
-    if "$readelf_tool" -d "$elf" | grep -E 'RPATH|RUNPATH' >/dev/null 2>&1; then
-      if "$readelf_tool" -d "$elf" | grep -E 'RPATH|RUNPATH' |
-        grep -v '\$ORIGIN' >/dev/null 2>&1; then
-        printf 'package verify: non-relocatable runtime path in %s\n' "$elf" >&2
-        "$readelf_tool" -d "$elf" | grep -E 'RPATH|RUNPATH' >&2
-        exit 1
-      fi
-    fi
-  done
-}
+  elf=$prefix/lib/liblql.so.0
+  dynamic=$("$readelf_tool" -d "$elf")
+  if ! printf '%s\n' "$dynamic" | awk '
+    /\((RPATH|RUNPATH)\)/ {
+      if (!match($0, /\[[^]]*\]/)) exit 1
+      count = split(substr($0, RSTART + 1, RLENGTH - 2), paths, ":")
+      if (!count) exit 1
+      for (i = 1; i <= count; i++)
+        if (paths[i] !~ /^(\$ORIGIN|\$\{ORIGIN\})(\/|$)/) exit 1
+    }'; then
+    printf 'package verify: non-relocatable runtime path in %s\n' "$elf" >&2
+    printf '%s\n' "$dynamic" | grep -E 'RPATH|RUNPATH' >&2
+    exit 1
+  fi
+)
 
-verify_darwin_runtime_paths() {
+verify_darwin_binary() (
   target=$1
-  prefix=$2
+  macho=$2
+  product=$3
   tools=$work/tools-$target.env
   scripts/discover_target_tools.sh "build/$target-release" "$target" >"$tools"
   otool=$(sed -n 's/^OTOOL=//p' "$tools")
@@ -225,43 +230,50 @@ verify_darwin_runtime_paths() {
     printf 'package verify: missing otool for %s\n' "$target" >&2
     exit 1
   fi
-  for macho in "$prefix/lib/liblql.0.dylib"; do
-    dependencies=$("$otool" -L "$macho")
-    # The first line is the inspected file's path. Only check load commands.
-    if printf '%s\n' "$dependencies" | sed '1d' |
-      grep -Ev '^[[:space:]]+(@rpath/|@loader_path/|@executable_path/|/usr/lib/|/System/Library/)' >/dev/null; then
-      printf 'package verify: non-relocatable Darwin dependency in %s\n' "$macho" >&2
-      printf '%s\n' "$dependencies" >&2
+  allowed='/usr/lib/|/System/Library/'
+  if [ "$product" = sdk ]; then
+    allowed="$allowed|@rpath/|@loader_path/|@executable_path/"
+    names=$("$otool" -D "$macho")
+    install_name=$(printf '%s\n' "$names" | sed '1d')
+    if [ "$install_name" != '@rpath/liblql.0.dylib' ]; then
+      printf 'package verify: unexpected Darwin install name %s in %s\n' "$install_name" "$macho" >&2
       exit 1
     fi
-  done
-  if ! "$otool" -D "$prefix/lib/liblql.0.dylib" |
-    grep '@rpath/liblql.0.dylib' >/dev/null 2>&1; then
-    printf 'package verify: Darwin install name is not @rpath/liblql.0.dylib\n' >&2
-    "$otool" -D "$prefix/lib/liblql.0.dylib" >&2
+  fi
+  dependencies=$("$otool" -L "$macho")
+  # The first line is the inspected file path.
+  if printf '%s\n' "$dependencies" | sed '1d' |
+    grep -Ev "^[[:space:]]+($allowed)" >&2; then
+    printf 'package verify: unexpected Darwin dependency in %s\n' "$macho" >&2
     exit 1
   fi
-}
+  commands=$("$otool" -l "$macho")
+  if ! printf '%s\n' "$commands" | awk '
+    $1 == "cmd" { rpath = $2 == "LC_RPATH" }
+    rpath && $1 == "path" {
+      path = $0
+      sub(/^[[:space:]]*path /, "", path)
+      sub(/ \(offset [0-9]+\)$/, "", path)
+      if (path !~ /^@(loader_path|executable_path)(\/|$)/) {
+        print
+        bad = 1
+      }
+    }
+    END { exit bad + 0 }' >&2; then
+    printf 'package verify: non-relocatable Darwin runtime path in %s\n' "$macho" >&2
+    exit 1
+  fi
+)
 
-verify_arm_smoke() {
+verify_arm_cli() {
   qemu_target=$1
-  qemu_product=$2
-  qemu_prefix=$3
-  qemu_sdk=
-  qemu_clql=
-  case "$qemu_product" in
-    sdk) qemu_sdk=$(cd "$qemu_prefix" && pwd -P) ;;
-    cli) qemu_clql=$(cd "$qemu_prefix" && pwd -P)/bin/clql ;;
-  esac
-  qemu_build=$work/qemu-$qemu_product-$qemu_target
+  qemu_prefix=$2
+  qemu_clql=$(cd "$qemu_prefix" && pwd -P)/bin/clql
+  qemu_build=$work/qemu-cli-$qemu_target
   cmake -S "$repo/tests/qemu" -B "$qemu_build" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$repo/cmake/cpkt-toolchain.cmake" \
-    -DLQL_TARGET_ID="$qemu_target" \
-    -DLQL_QEMU_SDK_PREFIX="$qemu_sdk" -DLQL_QEMU_CLQL="$qemu_clql" \
+    -DLQL_TARGET_ID="$qemu_target" -DLQL_QEMU_CLQL="$qemu_clql" \
     -DLQL_QEMU_VERSION="$version"
-  if [ "$qemu_product" = sdk ]; then
-    cmake --build "$qemu_build"
-  fi
   ctest --test-dir "$qemu_build" --stop-on-failure --output-on-failure --no-tests=error
 }
 
@@ -316,7 +328,7 @@ verify_payload() {
           exit 1
         fi
       done
-      verify_darwin_runtime_paths "$target" "$prefix"
+      verify_darwin_binary "$target" "$prefix/lib/liblql.0.dylib" sdk
       sh scripts/check_owned_path.sh "$work"
       scripts/check_library_symbols.sh "$prefix/lib/liblql.0.dylib" "$target" "build/$target-release"
       scripts/check_artifact_architecture.sh "$prefix/lib/liblql.0.dylib" "$target" "build/$target-release"
@@ -340,16 +352,9 @@ verify_payload() {
 
   verify_privacy "$archive" "$prefix"
 
-  if [ "$target" = "x86_64-linux-gnu" ] && [ "$(uname -m)" = "x86_64" ]; then
-    LQL_INSTALL_PREFIX="$prefix" \
-    LQL_INSTALL_CONSUMER_DIR="$work/install-consumer-$target" \
-      sh scripts/check_install_tree.sh
-  elif [ "${target#armhf-linux-}" != "$target" ] ||
-       [ "${target#aarch64-linux-}" != "$target" ]; then
-    verify_arm_smoke "$target" sdk "$prefix"
-  else
-    printf 'package verify: skipped executable consumer smoke for cross target %s\n' "$target"
-  fi
+  LQL_INSTALL_PREFIX="$prefix" \
+  LQL_INSTALL_CONSUMER_DIR="$work/install-consumer-$target" \
+    sh scripts/check_install_tree.sh "$target" "$version"
 
   printf 'package verify: verified %s\n' "$archive"
 }
@@ -364,30 +369,9 @@ verify_linux_clql() {
     printf 'package verify: missing readelf for clql %s\n' "$target" >&2
     exit 1
   fi
-  if "$readelf_tool" -d "$binary" 2>/dev/null |
-    grep -E 'NEEDED|RPATH|RUNPATH' >/dev/null; then
+  dynamic=$("$readelf_tool" -d "$binary")
+  if printf '%s\n' "$dynamic" | grep -E '\((NEEDED|RPATH|RUNPATH)\)' >&2; then
     printf 'package verify: Linux clql is not fully static: %s\n' "$binary" >&2
-    "$readelf_tool" -d "$binary" >&2 || true
-    exit 1
-  fi
-}
-
-verify_darwin_clql() {
-  target=$1
-  binary=$2
-  tools=$work/tools-clql-$target.env
-  scripts/discover_target_tools.sh "build/$target-release" "$target" >"$tools"
-  otool=$(sed -n 's/^OTOOL=//p' "$tools")
-  if [ -z "$otool" ] || [ ! -x "$otool" ]; then
-    printf 'package verify: missing otool for clql %s\n' "$target" >&2
-    exit 1
-  fi
-  if "$otool" -L "$binary" | sed '1d' |
-    grep -v -E '^[[:space:]]+(/usr/lib/|/System/Library/)' |
-    grep . >/dev/null 2>&1; then
-    printf 'package verify: Darwin clql has a non-system dependency: %s\n' \
-      "$binary" >&2
-    "$otool" -L "$binary" >&2
     exit 1
   fi
 }
@@ -432,7 +416,7 @@ verify_clql_payload() {
       verify_linux_clql "$target" "$binary"
       ;;
     *-darwin)
-      verify_darwin_clql "$target" "$binary"
+      verify_darwin_binary "$target" "$binary" cli
       ;;
     *)
       printf 'package verify: unsupported clql target: %s\n' "$target" >&2
@@ -444,14 +428,22 @@ verify_clql_payload() {
   # provenance. All repository, home, cache, and file-URL scans still include
   # the binary; only that generic runtime-temp string is exempted.
   verify_privacy "$archive" "$prefix" 1
-  if [ "$target" = "x86_64-linux-gnu" ] && [ "$(uname -m)" = "x86_64" ]; then
-    "$binary" --version >/dev/null
-  elif [ "${target#armhf-linux-}" != "$target" ] ||
-       [ "${target#aarch64-linux-}" != "$target" ]; then
-    verify_arm_smoke "$target" cli "$prefix"
-  else
-    printf 'package verify: skipped clql execution for cross target %s\n' "$target"
-  fi
+  case "$target" in
+    x86_64-linux-*)
+      reported_version=$("$binary" --version)
+      if [ "$reported_version" != "$version" ]; then
+        printf 'package verify: clql %s reports version %s, expected %s\n' \
+          "$target" "$reported_version" "$version" >&2
+        exit 1
+      fi
+      ;;
+    armhf-linux-*|aarch64-linux-*)
+      verify_arm_cli "$target" "$prefix"
+      ;;
+    arm64-apple-darwin)
+      printf 'package verify: clql inspection passed for %s (execution deferred)\n' "$target"
+      ;;
+  esac
   printf 'package verify: verified %s\n' "$archive"
 }
 
@@ -491,7 +483,6 @@ verify_source_archive() {
     cmake/LqlLuaRuntime.cmake \
     cmake/LqlLuaSdk.cmake \
     cmake/lua-sdk-check/CMakeLists.txt \
-    cmake/LqlTestContract.cmake \
     docs/liblql-self-contained-execution-spec.md \
     tools/lql_lua_runner.c \
     scripts/cpkt-toolchains.sh \
@@ -500,12 +491,13 @@ verify_source_archive() {
     scripts/cpkt-archive-cache.sh \
     scripts/cpkt-afl-runtime.sh \
     tests/lifecycle/CMakeLists.txt \
-    tests/lifecycle/integration.sh \
     tests/lifecycle/clangd.cmake \
-    tests/lifecycle/qemu.cmake \
+    tests/installed-sdk/CMakeLists.txt \
+    tests/installed-sdk/consumer.c \
     tests/qemu/CMakeLists.txt \
     tests/qemu/consumer.c \
     tests/qemu/cli.cmake \
+    tests/qemu/runner.cmake \
     scripts/check_toolchain_policy.sh \
     scripts/check_owned_path.sh \
     scripts/check_library_symbols.sh \
@@ -519,11 +511,7 @@ verify_source_archive() {
     tests/cli-parity/selector.json \
     tests/cli-parity/mutation.json \
     scripts/check_development_runtime.sh \
-    scripts/test_dependency_cache_config.sh \
-    tests/dependency_cache_retry.cmake \
     tests/glibc_test_stack.c \
-    tests/dependency_cache_retry_server.py \
-    tests/fixtures/dependency-cache-retry-payload.txt \
     scripts/check_dependency_cache_privacy_regression.sh \
     scripts/package-verify.sh \
     scripts/package.sh \
